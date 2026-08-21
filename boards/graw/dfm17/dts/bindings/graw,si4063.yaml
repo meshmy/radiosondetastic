@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+
+description: |
+  GRAW DFM-17 Si4063 sub-GHz transmitter, raw SPI bring-up (bring-up plan §4
+  step 12). No packet/modem configuration -- this binding exists only so
+  PART_INFO/FUNC_INFO command/response bring-up can bind to a spi_dt_spec.
+  SDN, GPIO2 and GPIO3 are plain zephyr,user GPIOs, not part of this node,
+  since PA4 (the SoC's default hardware NSS pin) is wired to Si4063 GPIO3
+  here rather than to chip select.
+
+compatible: "graw,si4063"
+
+include: spi-device.yaml

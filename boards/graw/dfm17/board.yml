@@ -1,0 +1,6 @@
+board:
+  name: dfm17
+  full_name: GRAW DFM-17 Radiosonde
+  vendor: graw
+  socs:
+    - name: stm32f100xb

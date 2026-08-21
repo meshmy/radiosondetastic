@@ -1,0 +1,29 @@
+{
+  "build": {
+    "cpu": "cortex-m3",
+    "extra_flags": "-DSTM32F1 -DSTM32F100xB",
+    "f_cpu": "24000000L",
+    "mcu": "stm32f100r8t6",
+    "zephyr": {
+      "variant": "dfm17"
+    }
+  },
+  "debug": {
+    "default_tools": ["stlink"],
+    "onboard_tools": ["stlink"],
+    "openocd_target": "stm32f1x",
+    "openocd_extra_args": ["-c", "reset_config srst_only srst_nogate"],
+    "svd_path": "STM32F100xx.svd"
+  },
+  "frameworks": ["zephyr"],
+  "name": "GRAW DFM-17 Radiosonde",
+  "url": "https://www.graw.de/products/radiosondes/radiosonde-dfm-17",
+  "upload": {
+    "maximum_ram_size": 8192,
+    "maximum_size": 65536,
+    "protocol": "serial",
+    "protocols": ["serial", "stlink", "cmsis-dap", "blackmagic"],
+    "speed": 921600
+  },
+  "vendor": "GRAW"
+}

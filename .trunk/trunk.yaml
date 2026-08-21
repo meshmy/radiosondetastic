@@ -1,0 +1,96 @@
+---
+# This file controls the behavior of Trunk: https://docs.trunk.io/cli
+# To learn more about the format of this file, see
+# https://docs.trunk.io/reference/trunk-yaml
+version: 0.1
+cli:
+  version: 1.25.0
+# Trunk provides extensibility via plugins. (https://docs.trunk.io/plugins)
+plugins:
+  sources:
+    - id: trunk
+      ref: v1.11.0
+      uri: https://github.com/trunk-io/plugins
+# Many linters and tools depend on runtimes - configure them here.
+# (https://docs.trunk.io/runtimes)
+runtimes:
+  enabled:
+    - node@22.16.0
+    - python@3.14.4
+# This is the section where you manage your linters.
+# (https://docs.trunk.io/check/configuration)
+lint:
+  # Custom file type for devicetree sources, so checkpatch below can be
+  # scoped to them alongside .c/.h.
+  files:
+    - name: devicetree
+      extensions:
+        - dts
+        - dtsi
+        - overlay
+  definitions:
+    # Runs Zephyr's own checkpatch.pl (vendored verbatim in tools/lint/, see
+    # its header comment) against devicetree sources only -- the only file
+    # type under boards/ actually bound for upstream submission. Its C-style
+    # rules (closing */ on its own line, no split string literals) conflict
+    # with this project's own src/ conventions and were dropped from scope
+    # rather than fought.
+    - name: checkpatch
+      files: [devicetree]
+      commands:
+        - name: lint
+          # yamllint disable-line rule:line-length
+          run: perl ${workspace}/tools/lint/checkpatch.pl --no-tree --file --quiet --no-summary --emacs --show-types ${target}
+          output: regex
+          # yamllint disable-line rule:line-length
+          parse_regex: '(?P<path>[^:\n]+):(?P<line>\d+): (?P<severity>ERROR|WARNING|CHECK):(?P<code>[A-Z0-9_]+): (?P<message>[^\n]+)'
+          success_codes: [0, 1]
+          read_output_from: stdout
+    # cppcheck is not a first-party trunk linter (checked the plugin repo's
+    # linters/ listing) -- wrapped here the same way, via brew-installed
+    # cppcheck (@SYSTEM).
+    - name: cppcheck
+      files: [c-source, c-header]
+      commands:
+        - name: lint
+          # yamllint disable-line rule:line-length
+          run: 'cppcheck --enable=warning,style,performance,portability --std=c17 --inline-suppr --quiet --template="{file}:{line}:{column}: {severity}: {message} [{id}]" ${target} 2>&1'
+          output: regex
+          # yamllint disable-line rule:line-length
+          parse_regex: '(?P<path>[^:\n]+):(?P<line>\d+):(?P<col>\d+): (?P<severity>\w+): (?P<message>.+) \[(?P<code>[a-zA-Z0-9_-]+)\]'
+          success_codes: [0, 1]
+          read_output_from: stdout
+    # Enforces this project's "1 line preferred, 2 if necessary" comment
+    # convention (tools/lint/check-comment-length.sh) going forward.
+    - name: comment-length
+      files: [c-source, c-header]
+      commands:
+        - name: lint
+          run: ${workspace}/tools/lint/check-comment-length.sh ${target}
+          output: regex
+          # yamllint disable-line rule:line-length
+          parse_regex: (?P<path>[^:\n]+):(?P<line>\d+):(?P<col>\d+):(?P<severity>\w+):(?P<message>[^:]+):(?P<code>[a-z-]+)
+          success_codes: [0]
+          read_output_from: stdout
+  enabled:
+    - checkpatch@SYSTEM
+    - cppcheck@SYSTEM
+    - comment-length@SYSTEM
+    - clang-format@20.1.0
+    - checkov@3.3.13
+    - git-diff-check
+    - markdownlint@0.49.1
+    - prettier@3.9.6
+    - svgo@4.0.2
+    - trufflehog@3.97.0
+    - yamllint@1.38.0
+  ignore:
+    # boards/graw/dfm17/ intentionally mirrors real Zephyr board-port
+    # conventions for eventual upstream submission -- format-affecting
+    # linters must not reflow it.
+    - linters: [prettier, yamllint]
+      paths:
+        - boards/graw/dfm17/**
+actions:
+  enabled:
+    - trunk-upgrade-available

@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: MIT
+
+# General
+CONFIG_ARM_MPU=y                # Enable MPU
+CONFIG_HW_STACK_PROTECTION=y    # Enable HW stack protection
+
+# Subsystems - General
+CONFIG_CONSOLE=y    # enable console
+CONFIG_GPIO=y       # GPIO subsystem
+CONFIG_SERIAL=y     # UART
+
+# Subsystems - Peripheral
+CONFIG_ADC=y        # for battery voltage/current sense
+CONFIG_I2C=y        # for EEPROM (STMicroelectronics M24LR04E-R on I2C1)
+CONFIG_INPUT=y      # for button
+CONFIG_REBOOT=y     # for reboot if releasing power latch fails
+CONFIG_REGULATOR=y  # for PC0 power latch
+CONFIG_SPI=y        # for radio (Silicon Labs Si4063 on SPI1)
+
+# UART and Console
+CONFIG_UART_CONSOLE=y           # route printk to mini-USB port (TTL-level wired to USART1/PA9/PA10)
+CONFIG_UART_INTERRUPT_DRIVEN=y  # avoid polling at 9600 baud
+CONFIG_LOG=y                    # enable Zephyr's logging framework
+
+# Stack and flash reduction
+CONFIG_INPUT_MODE_SYNCHRONOUS=y
+CONFIG_LOG_MODE_MINIMAL=y
+CONFIG_CBPRINTF_NANO=y
+CONFIG_CBPRINTF_REDUCED_INTEGRAL=y

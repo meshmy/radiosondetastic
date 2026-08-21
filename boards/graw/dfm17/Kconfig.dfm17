@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: MIT
+
+config BOARD_DFM17
+	select SOC_STM32F100XB

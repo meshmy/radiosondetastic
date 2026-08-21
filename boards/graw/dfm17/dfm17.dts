@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: MIT
+
+/dts-v1/;
+#include <st/f1/stm32f100Xb.dtsi>
+#include <st/f1/stm32f100r(8-b)tx-pinctrl.dtsi>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <zephyr/dt-bindings/adc/adc.h>
+#include <zephyr/dt-bindings/i2c/i2c.h>
+
+/ {
+	model = "GRAW DFM-17 Radiosonde";
+	compatible = "graw,dfm17";
+
+	chosen {
+		zephyr,console = &usart1;
+		zephyr,sram = &sram0;
+		zephyr,flash = &flash0;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		red_led: led_red {
+			gpios = <&gpiob 12 GPIO_ACTIVE_HIGH>;
+			label = "Red LED";
+		};
+
+		green_led: led_green {
+			gpios = <&gpioc 6 GPIO_ACTIVE_HIGH>;
+			label = "Green LED";
+		};
+
+		amber_led: led_amber {
+			gpios = <&gpioc 7 GPIO_ACTIVE_HIGH>;
+			label = "Amber LED";
+		};
+	};
+
+	// GPIO_PULL_DOWN is a defensive addition, not a contradiction -- a weak internal
+	// pull in the same direction as an external one is a no-op electrically
+	buttons: gpio_keys {
+		compatible = "gpio-keys";
+
+		// Keep EXTI free for GPS 1PPS
+		polling-mode;
+
+		button0: button_0 {
+			gpios = <&gpioc 8 (GPIO_ACTIVE_HIGH | GPIO_PULL_DOWN)>;
+			zephyr,code = <INPUT_KEY_0>;
+			label = "User button";
+		};
+	};
+
+	// regulator_disable() from the long-press handler in main.c releases this to let the
+	// BMS cut power; modeled as a regulator so regulator-boot-on asserts it during SYS_INIT
+	power_hold: power-hold {
+		compatible = "regulator-fixed";
+		regulator-name = "power-hold";
+		enable-gpios = <&gpioc 0 GPIO_ACTIVE_HIGH>;
+		regulator-boot-on;
+	};
+
+	// Watches button0 for a long hold and emits a synthetic INPUT_KEY_POWER event; main.c's
+	// handler calls regulator_disable() on power_hold when it fires
+	longpress: longpress {
+		compatible = "zephyr,input-longpress";
+		input = <&buttons>;
+		input-codes = <INPUT_KEY_0>;
+		long-codes = <INPUT_KEY_POWER>;
+		long-delay-ms = <3000>;
+	};
+
+	// Independent long-press watcher on the same button0, its own (longer) threshold and
+	// sentinel code (INPUT_KEY_F13, never a literal keypress) -- see `longpress` above
+	dfu_longpress: dfu-longpress {
+		compatible = "zephyr,input-longpress";
+		input = <&buttons>;
+		input-codes = <INPUT_KEY_0>;
+		long-codes = <INPUT_KEY_F13>;
+		long-delay-ms = <10000>;
+	};
+
+	aliases {
+		led-red = &red_led;
+		led-green = &green_led;
+		led-amber = &amber_led;
+		sw0 = &button0;
+	};
+
+	zephyr,user {
+		// PC14->GPS RESET_N trace is DNP by design; gps.c uses UBX-CFG-RST over USART2 instead
+		graw,gps-soft-reset-only;
+
+		// ADC1_IN0 (PA0) battery voltage, ADC1_IN9 (PB1) current sense; rest are generic probes
+		io-channels = <&adc1 0>, <&adc1 9>,
+			<&adc1 1>, <&adc1 8>, <&adc1 11>,
+			<&adc1 12>, <&adc1 14>, <&adc1 15>;
+
+		gps-reset-gpios = <&gpioc 14 GPIO_ACTIVE_HIGH>;
+		si4063-sdn-gpios = <&gpioc 3 GPIO_ACTIVE_HIGH>;
+		si4063-gpio2-gpios = <&gpiod 0 GPIO_ACTIVE_HIGH>;
+		si4063-gpio3-gpios = <&gpioa 4 GPIO_ACTIVE_HIGH>;
+		sensor-u2-gpios = <&gpioc 11 GPIO_ACTIVE_HIGH>;
+		sensor-u3-gpios = <&gpiod 2 GPIO_ACTIVE_HIGH>;
+		sensor-u4-gpios = <&gpiob 5 GPIO_ACTIVE_HIGH>;
+		sensor-u5-gpios = <&gpiob 4 GPIO_ACTIVE_HIGH>;
+		sensor-u7-gpios = <&gpioc 10 GPIO_ACTIVE_HIGH>;
+		sensor-u8-a-gpios = <&gpiob 13 GPIO_ACTIVE_HIGH>;
+		sensor-u6-a0-gpios = <&gpioa 11 GPIO_ACTIVE_HIGH>;
+		sensor-u9-out-gpios = <&gpioa 12 GPIO_ACTIVE_HIGH>;
+		sensor-pb15-gpios = <&gpiob 15 GPIO_ACTIVE_HIGH>;
+	};
+
+	// Byte-range map of the M24LR04E-R's user memory, accessed directly by i2c_eeprom.c, not
+	// via flash/flash_map. factory_partition is GRAW's irreplaceable calibration, read-only.
+	i2c1_eeprom_map: i2c1-eeprom-map {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		factory_partition: partition@0 {
+			label = "factory-calibration";
+			reg = <0x0000 0x0160>;
+			read-only;
+		};
+
+		codeplug_partition: partition@160 {
+			label = "codeplug";
+			reg = <0x0160 0x00a0>;
+		};
+	};
+};
+
+// HSI has an implicit /2 before the PLL: 4MHz x mul 6 = 24MHz SYSCLK
+&clk_hsi {
+	status = "okay";
+};
+
+&pll {
+	mul = <6>;
+	prediv = <1>;
+	clocks = <&clk_hsi>;
+	status = "okay";
+};
+
+&rcc {
+	clocks = <&pll>;
+	clock-frequency = <DT_FREQ_M(24)>;
+	ahb-prescaler = <1>;
+	apb1-prescaler = <2>;
+	apb2-prescaler = <1>;
+};
+
+&usart1 {
+	pinctrl-0 = <&usart1_tx_pa9 &usart1_rx_pa10>;
+	pinctrl-names = "default";
+	current-speed = <115200>;
+	status = "okay";
+	// Priority 1, not the default 0 -- must not delay afsk.c's TIM3 ISR (also priority 0)
+	interrupts = <37 1>;
+};
+
+&i2c1 {
+	pinctrl-0 = <&i2c1_scl_pb6 &i2c1_sda_pb7>;
+	pinctrl-names = "default";
+	clock-frequency = <I2C_BITRATE_STANDARD>;
+	status = "okay";
+	// Priority 1, not the default 0 -- must not delay afsk.c's TIM3 ISR (also priority 0)
+	interrupts = <31 1>, <32 1>;
+};
+
+// MAX-M8C GPS module
+&usart2 {
+	pinctrl-0 = <&usart2_tx_pa2 &usart2_rx_pa3>;
+	pinctrl-names = "default";
+	current-speed = <9600>;
+	status = "okay";
+	// Priority 1, not the default 0 -- must not delay afsk.c's TIM3 ISR (also priority 0)
+	interrupts = <38 1>;
+};
+
+// GPS 1PPS capture (TIM4_CH3); no Zephyr driver for bare capture, see gps.c
+&timers4 {
+	status = "okay";
+
+	// Pinctrl lives here because st,stm32-timers has no pinctrl-0 of its own
+	pwm {
+		pinctrl-0 = <&tim4_ch3_pwm_in_pb8>;
+		pinctrl-names = "default";
+	};
+};
+
+// Overrides the vendor default (pull-down) -- this board's Si4063 MISO needs pull-up
+&pinctrl {
+	spi1_miso_master_pa6_pullup: spi1_miso_master_pa6_pullup {
+		pinmux = <STM32F1_PINMUX('A', 6, GPIO_IN, SPI1_REMAP0)>;
+		bias-pull-up;
+	};
+};
+
+// PA4 is this SoC's default hardware NSS but is Si4063 GPIO3 here; chip select is manual via PB2
+&spi1 {
+	pinctrl-0 = <&spi1_sck_master_pa5 &spi1_miso_master_pa6_pullup &spi1_mosi_master_pa7>;
+	pinctrl-names = "default";
+	cs-gpios = <&gpiob 2 GPIO_ACTIVE_LOW>;
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	// CS setup/hold delay lets the Si4063's MISO driver turn on -- omitting it corrupted
+	// PART_INFO reads (chiprev 0x00 instead of 0x4063)
+	si4063: si4063@0 {
+		compatible = "graw,si4063";
+		reg = <0>;
+		spi-max-frequency = <1000000>;
+		spi-cs-setup-delay-ns = <5000>;
+		spi-cs-hold-delay-ns = <5000>;
+	};
+};
+
+&adc1 {
+	pinctrl-0 = <&adc1_in0_pa0 &adc1_in9_pb1
+		     &adc1_in1_pa1 &adc1_in8_pb0 &adc1_in11_pc1
+		     &adc1_in12_pc2 &adc1_in14_pc4 &adc1_in15_pc5>;
+	pinctrl-names = "default";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+	// Priority 1, not the default 0 -- must not delay afsk.c's TIM3 ISR (also priority 0)
+	interrupts = <18 1>;
+
+	channel@0 {
+		reg = <0>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+	};
+
+	channel@9 {
+		reg = <9>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+	};
+
+	channel@1 {
+		reg = <1>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+	};
+
+	channel@8 {
+		reg = <8>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+	};
+
+	channel@b {
+		reg = <11>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+	};
+
+	channel@c {
+		reg = <12>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+	};
+
+	channel@e {
+		reg = <14>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+	};
+
+	channel@f {
+		reg = <15>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+	};
+};
+
+// stm32f100Xb.dtsi models the 128KB variant; this part only has 64KB
+&flash0 {
+	reg = <0x08000000 DT_SIZE_K(64)>;
+};
