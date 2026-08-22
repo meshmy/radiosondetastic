@@ -36,6 +36,16 @@ void __attribute__((noreturn)) bootloader_enter_dfu(void)
 	// Mask interrupts at the core before touching anything else
 	__disable_irq();
 
+	// Reset USART1 to POR state so the ROM bootloader's autobaud/sync-byte handshake starts
+	// clean -- otherwise a stale RXNE/ORE flag or unread DR byte from console RX survives the
+	// jump and can corrupt the first transaction (observed as a first-attempt-only stm32flash
+	// "Failed to init device" that a bare retry, with the board never actually resetting,
+	// fixes).
+	RCC->APB2ENR |= RCC_APB2ENR_USART1EN;
+	RCC->APB2RSTR |= RCC_APB2RSTR_USART1RST;
+	RCC->APB2RSTR &= ~RCC_APB2RSTR_USART1RST;
+	RCC->APB2ENR &= ~RCC_APB2ENR_USART1EN;
+
 	// Stop Zephyr's SysTick
 	SysTick->CTRL = 0;
 	SysTick->LOAD = 0;

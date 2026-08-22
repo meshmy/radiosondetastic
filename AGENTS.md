@@ -21,24 +21,6 @@ proceed. A plain `pio run -e dfm17 -t upload` now works whether the board is
 running the normal application or already sitting in the bootloader — no
 manual `dfu` step needed first.
 
-### Upload sometimes needs a retry
-
-Even once the board is actually sitting in the bootloader, `stm32flash`
-itself still sometimes fails the first attempt with `Failed to init device`
-(with or without `, timeout`) — likely the high upload baud (921600) or a
-not-yet-drained buffer on the STM32 side. This has been observed to succeed
-cleanly on an immediate plain retry with no other action taken. Just re-run
-the same upload command, up to 3 attempts, before treating it as a real
-failure. This is safe to do blindly: on a retry, `flash_pre_dfu.py`'s
-bootloader probe correctly detects the board is already there and skips
-resending `dfu`.
-
-Do not probe or open the serial port through any other tool (`miniterm`,
-`STM32CubeProgrammer -info`, etc.) between retries to "check" the port — that's
-an extra connection attempt on the same autobaud-sensitive UART bootloader link
-and risks wedging it, the same hazard the DFU disconnect protocol below exists
-to avoid.
-
 ### Entering DFU programmatically
 
 The console `dfu` command (`console_cmd.c`) logs a warning and waits 5s before
