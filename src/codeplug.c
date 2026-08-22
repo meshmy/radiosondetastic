@@ -56,7 +56,7 @@ BUILD_ASSERT(DT_PROP(DT_NODELABEL(factory_partition), read_only),
  * same rationale as AGENTS.md's NOCALL convention. tx_power=32 is a bench value, not computed. */
 static const struct codeplug_settings codeplug_defaults = {
 	.callsign = "NOCALL",
-	.callsign_ssid = 0,
+	.callsign_ssid = 11, // conventional APRS balloon/high-altitude SSID
 	.dest = "APRS",
 	.dest_ssid = 0,
 	.path = "WIDE1-1,WIDE2-1",
@@ -268,6 +268,16 @@ const struct codeplug_settings *codeplug_get(void)
 	return &settings;
 }
 
+static void codeplug_build_record(uint8_t *rec, uint16_t seq)
+{
+	rec[0] = CODEPLUG_MAGIC;
+	rec[1] = CODEPLUG_VERSION;
+	sys_put_le16(seq, &rec[2]);
+	codeplug_pack_payload(&settings, &rec[CODEPLUG_HEADER_LEN]);
+	sys_put_le16(crc16_ansi(rec, CODEPLUG_HEADER_LEN + CODEPLUG_PAYLOAD_LEN),
+		     &rec[CODEPLUG_HEADER_LEN + CODEPLUG_PAYLOAD_LEN]);
+}
+
 /* Writes `settings` to the inactive slot (ping-pong), seq = active_seq + 1. Shared by
  * "cfg save" and the calibration write-back path. */
 static int codeplug_save(void)
@@ -278,12 +288,7 @@ static int codeplug_save(void)
 		have_valid_record ? (uint8_t)((active_slot + 1) % CODEPLUG_NUM_SLOTS) : 0;
 	int rc;
 
-	rec[0] = CODEPLUG_MAGIC;
-	rec[1] = CODEPLUG_VERSION;
-	sys_put_le16(new_seq, &rec[2]);
-	codeplug_pack_payload(&settings, &rec[CODEPLUG_HEADER_LEN]);
-	sys_put_le16(crc16_ansi(rec, CODEPLUG_HEADER_LEN + CODEPLUG_PAYLOAD_LEN),
-		     &rec[CODEPLUG_HEADER_LEN + CODEPLUG_PAYLOAD_LEN]);
+	codeplug_build_record(rec, new_seq);
 
 	rc = i2c_eeprom_write_range(codeplug_slot_offset(target_slot), rec, sizeof(rec));
 	if (rc != 0) {
@@ -302,6 +307,30 @@ static int codeplug_save(void)
 		printk("#");
 	}
 	LOG_INF("saved to slot %u (seq=%u)", (unsigned int)target_slot, (unsigned int)new_seq);
+	return 0;
+}
+
+/* "cfg factory": writes an identical seq=0 record to *both* slots -- a single-slot write
+ * would leave the other slot's higher seq active, undoing the reset on next boot. */
+static int codeplug_save_factory(void)
+{
+	uint8_t rec[CODEPLUG_SLOT_LEN];
+	int rc;
+
+	codeplug_build_record(rec, 0);
+
+	for (uint8_t slot = 0; slot < CODEPLUG_NUM_SLOTS; slot++) {
+		rc = i2c_eeprom_write_range(codeplug_slot_offset(slot), rec, sizeof(rec));
+		if (rc != 0) {
+			LOG_ERR("factory save to slot %u failed (%d)", (unsigned int)slot, rc);
+			return rc;
+		}
+	}
+
+	active_slot = 0;
+	active_seq = 0;
+	have_valid_record = true;
+	LOG_INF("factory defaults saved to both slots (seq=0)");
 	return 0;
 }
 
@@ -642,6 +671,24 @@ static void cmd_list(void)
 		(unsigned int)active_slot, (unsigned int)active_seq, (unsigned int)crc_fail_count);
 }
 
+/* Resets `settings` to compiled defaults, preserving firmware-managed calibration fields
+ * (codeplug.h) -- shared by "cfg defaults" (stage only) and "cfg factory" (stage + persist). */
+static void codeplug_reset_to_defaults(void)
+{
+	int8_t xo_po = settings.xo_tune_po_offset;
+	int16_t xo_temp = settings.xo_tune_temp_c100;
+	int16_t xo_a = settings.xo_tune_model_a_q8;
+	int16_t xo_b = settings.xo_tune_model_b_q8;
+	int16_t xo_c = settings.xo_tune_model_c_q8;
+
+	settings = codeplug_defaults;
+	settings.xo_tune_po_offset = xo_po;
+	settings.xo_tune_temp_c100 = xo_temp;
+	settings.xo_tune_model_a_q8 = xo_a;
+	settings.xo_tune_model_b_q8 = xo_b;
+	settings.xo_tune_model_c_q8 = xo_c;
+}
+
 static void cmd_set(const char *key, const char *value)
 {
 	enum cfg_key k = cfg_key_from_name(key);
@@ -746,28 +793,25 @@ static int codeplug_cmd(const char *args)
 		}
 		LOG_INF("cfg: saved");
 	} else if (strcmp(sub, "defaults") == 0) {
-		/* Resets configuration only -- firmware-managed calibration fields are
-		 * preserved across this (codeplug.h) */
-		int8_t xo_po = settings.xo_tune_po_offset;
-		int16_t xo_temp = settings.xo_tune_temp_c100;
-		int16_t xo_a = settings.xo_tune_model_a_q8;
-		int16_t xo_b = settings.xo_tune_model_b_q8;
-		int16_t xo_c = settings.xo_tune_model_c_q8;
-
-		settings = codeplug_defaults;
-		settings.xo_tune_po_offset = xo_po;
-		settings.xo_tune_temp_c100 = xo_temp;
-		settings.xo_tune_model_a_q8 = xo_a;
-		settings.xo_tune_model_b_q8 = xo_b;
-		settings.xo_tune_model_c_q8 = xo_c;
+		codeplug_reset_to_defaults();
 		LOG_INF("cfg: configuration reset to compiled defaults (not yet saved -- 'cfg "
 			"save' to persist)");
+	} else if (strcmp(sub, "factory") == 0) {
+		int ret;
+
+		codeplug_reset_to_defaults();
+		ret = codeplug_save_factory();
+		if (ret != 0) {
+			return ret;
+		}
+		LOG_INF("cfg: factory defaults saved");
 	} else {
 		LOG_WRN("usage: cfg | cfg list | cfg get <key> | cfg set <key> <value> | cfg "
-			"save | cfg defaults");
+			"save | cfg defaults | cfg factory");
 		return -EINVAL;
 	}
 	return 0;
 }
 
-CONSOLE_CMD_REGISTER(cfg, codeplug_cmd, "list | get <key> | set <key> <value> | save | defaults");
+CONSOLE_CMD_REGISTER(cfg, codeplug_cmd,
+		     "list | get <key> | set <key> <value> | save | defaults | factory");

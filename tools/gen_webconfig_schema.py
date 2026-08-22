@@ -170,8 +170,18 @@ def build_schema():
 
 
 def render(schema):
-    body = json.dumps(schema, indent=2)
-    return f"{BANNER}window.CFG_SCHEMA = {body};\n"
+    # Hand-formatted to match what `trunk fmt` (prettier) would produce for this shape --
+    # unquoted keys (all are valid JS identifiers) and a trailing comma on every property and
+    # every object, including the last one. json.dumps()'s plain JSON style doesn't match that,
+    # which made --check flag the file as stale immediately after every `trunk fmt` pass.
+    lines = ["window.CFG_SCHEMA = ["]
+    for entry in schema:
+        lines.append("  {")
+        for key, value in entry.items():
+            lines.append(f"    {key}: {json.dumps(value)},")
+        lines.append("  },")
+    lines.append("];")
+    return BANNER + "\n".join(lines) + "\n"
 
 
 def main():
