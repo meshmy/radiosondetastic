@@ -55,6 +55,12 @@ Sensor stalk support is incomplete - the GPIO are wired up, some test functions 
 4. `cfg set <key> <value>`
 5. `cfg save`
 
+## Web Configurator
+
+A browser-based alternative to the [manual](#configuring) `cfg` commands: [meshmy.github.io/radiosondetastic](https://meshmy.github.io/radiosondetastic/) reads and writes the codeplug over [Web Serial](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API), and can reboot the radiosonde or put it in bootloader mode. Requires a Chromium-based browser (Chrome, Edge) and the [custom Mini-USB cable](#graw-dfm-17-custom-mini-usb-cable).
+
+Source: [`webconfig/`](webconfig/).
+
 ## Bootloader Mode
 
 1. Prepare the custom Mini-USB cable (but don&rsquo;t connect it yet)
