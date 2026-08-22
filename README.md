@@ -19,13 +19,14 @@ Firmware for the [GRAW DFM-17 radiosonde](https://www.graw.de/products/radiosond
   - Serial console
   - Codeplug
     - Saved in EEPROM
-    - Configurable from console
+    - Configurable from console or the [web configurator](#web-configurator)
   - GPS disciplined oscillator
     - Thermal compensation with 3-parameter fixed-point quadratic model, automatically saved to codeplug
   - AFSK &rarr; AX.25 &rarr; APRS (1200 baud)
     - Callsign, SSID & symbol
     - Location
     - Telemetry (internal sensors only, no sensor stalk support)
+- [Web configurator](#web-configurator): browser-based (Web Serial) alternative to the console for reading/writing the codeplug, plus reboot and bootloader-mode controls
 
 Sensor stalk support is incomplete - the GPIO are wired up, some test functions are in the codebase and console, but the functionality has not been reverse-engineered.
 
