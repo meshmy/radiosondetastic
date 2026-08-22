@@ -1,0 +1,96 @@
+name: Build and attach firmware to release
+
+# Builds the dfm17 PlatformIO/Zephyr firmware and attaches the binaries to
+# the GitHub release that triggered the run. fetch-depth: 0 is required so
+# zephyr/CMakeLists.txt's `git describe --tags --exact-match` can see the
+# release tag and embed it as APP_GIT_VERSION.
+#
+# workflow_dispatch takes no inputs -- it always resolves to the most recent
+# release (via `gh release list`) rather than accepting an arbitrary tag
+# string, so a manual re-run can't be pointed at attacker-chosen build
+# output.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve release tag
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -n "${{ github.event.release.tag_name }}" ]; then
+            tag="${{ github.event.release.tag_name }}"
+          else
+            tag=$(gh release list --repo "${{ github.repository }}" \
+              --limit 1 --json tagName -q '.[0].tagName')
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v6
+        with:
+          path: ~/.platformio
+          key: platformio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+
+      - name: Build firmware
+        run: pio run -e dfm17
+
+      - name: Stage release assets
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          slug="${TAG//+/-}"
+          mkdir -p dist
+          # PlatformIO's own post-build step copies Zephyr's link output to
+          # .pio/build/dfm17/firmware.{bin,elf} (no top-level .hex); Zephyr's
+          # own CMake build additionally leaves zephyr.{bin,hex,elf} under
+          # .pio/build/dfm17/zephyr/. Try both, per extension.
+          for ext in bin elf hex; do
+            src=""
+            for candidate in \
+              ".pio/build/dfm17/firmware.${ext}" \
+              ".pio/build/dfm17/zephyr/zephyr.${ext}"; do
+              if [ -f "$candidate" ]; then
+                src="$candidate"
+                break
+              fi
+            done
+            if [ -n "$src" ]; then
+              cp "$src" "dist/radiosondetastic-dfm17-${slug}.${ext}"
+            else
+              echo "::warning::no .${ext} build artifact found, skipping"
+            fi
+          done
+          [ -n "$(ls -A dist)" ] || {
+            echo "::error::no build artifacts found at all"
+            exit 1
+          }
+
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: gh release upload "$TAG" dist/* --clobber
