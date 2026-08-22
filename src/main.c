@@ -20,27 +20,17 @@
  * src/ *.c file. Nothing here blocks; init hands off to timers/interrupts/workqueue and returns. */
 LOG_MODULE_REGISTER(app);
 
-#if CONFIG_LOG_DEFAULT_LEVEL == LOG_LEVEL_NONE
-#define APP_LOG_LEVEL_NAME "NONE"
-#elif CONFIG_LOG_DEFAULT_LEVEL == LOG_LEVEL_ERR
-#define APP_LOG_LEVEL_NAME "ERROR"
-#elif CONFIG_LOG_DEFAULT_LEVEL == LOG_LEVEL_WRN
-#define APP_LOG_LEVEL_NAME "WARNING"
-#elif CONFIG_LOG_DEFAULT_LEVEL == LOG_LEVEL_INF
-#define APP_LOG_LEVEL_NAME "INFO"
-#elif CONFIG_LOG_DEFAULT_LEVEL == LOG_LEVEL_DBG
-#define APP_LOG_LEVEL_NAME "DEBUG"
-#endif
-
 int main(void)
 {
-	LOG_INF("log level: %s", APP_LOG_LEVEL_NAME);
-	LOG_INF("DFM17 bring-up: plan §4 steps 1-7 (4a), 9-12 (4b), 13-14 tooling (4c)");
-
 	leds_init();
 	power_init();
 	adc_init();
 	i2c_eeprom_init();
+
+	// After i2c_eeprom_init(), not before -- the sonde serial number console_cmd_print_info()
+	// reports is only populated once that read has happened.
+	console_cmd_print_info();
+
 	codeplug_init();
 	gps_init();
 	si4063_init();

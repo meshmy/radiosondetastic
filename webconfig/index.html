@@ -1,0 +1,841 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Radiosondetastic Configuration Tool</title>
+    <link rel="stylesheet" href="vendor/pico/css/pico.classless.min.css" />
+    <style>
+      body {
+        max-width: 60rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 1rem;
+        justify-content: space-between;
+      }
+      #status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5em;
+        font-size: 0.95em;
+      }
+      #status-pill .dot {
+        width: 0.6em;
+        height: 0.6em;
+        border-radius: 50%;
+        background: #888;
+        display: inline-block;
+      }
+      #status-pill.connected .dot {
+        background: #2e7d32;
+      }
+      #status-pill.connecting .dot {
+        background: #f9ab00;
+      }
+      #status-pill .detail {
+        color: var(--pico-muted-color, #666);
+      }
+      #toolbar {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        background: var(--pico-background-color, #fff);
+        padding: 0.75rem 0;
+        border-bottom: 1px solid var(--pico-muted-border-color, #ccc);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+      }
+      #actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        flex: 1 1 auto;
+      }
+      #btn-reset {
+        margin-left: auto;
+      }
+      #codeplug-fields {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+        gap: 0.75rem 1.5rem;
+      }
+      /* subgrid so label/input/hint each share one row-track across every field in the same
+         visual row -- otherwise a 2-line label (long range annotation) or a present/absent hint
+         pushes that one field's input out of line with its neighbors' */
+      #codeplug-fields label {
+        display: grid;
+        grid-template-rows: subgrid;
+        grid-row: span 3;
+        row-gap: 0.35rem;
+        align-items: start;
+        font-size: 0.9em;
+      }
+      #readonly-status {
+        font-size: 0.85em;
+        color: var(--pico-muted-color, #666);
+      }
+      #readonly-status p {
+        margin: 0.2em 0;
+      }
+      #rawlog {
+        max-height: 20rem;
+        overflow-y: auto;
+        font-size: 0.8em;
+        white-space: pre-wrap;
+        word-break: break-all;
+      }
+      #message {
+        position: fixed;
+        left: 50%;
+        bottom: 1.5rem;
+        transform: translateX(-50%) translateY(1rem);
+        max-width: min(90vw, 40rem);
+        padding: 0.75rem 1.25rem;
+        border-radius: 0.5rem;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+        white-space: pre-line;
+        z-index: 100;
+        opacity: 0;
+        pointer-events: none;
+        transition:
+          opacity 0.3s ease,
+          transform 0.3s ease;
+      }
+      #message.show {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+        pointer-events: auto;
+        cursor: pointer;
+      }
+      /* Traffic-light semantics: green = success, amber = informational, red = error/failure */
+      #message.success {
+        background: #e6f4ea;
+        color: #1e4620;
+        border: 1px solid #34a853;
+      }
+      #message.info {
+        background: #fef7e0;
+        color: #614a00;
+        border: 1px solid #f9ab00;
+      }
+      #message.error {
+        background: #fdecea;
+        color: #611a15;
+        border: 1px solid #d93025;
+      }
+      section {
+        margin-top: 2rem;
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <hgroup>
+        <h1>Radiosondetastic Configuration Tool</h1>
+        <p id="status-pill">
+          <span class="dot"></span><span class="label">Not connected</span>
+        </p>
+      </hgroup>
+    </header>
+
+    <p id="unsupported-notice" hidden>
+      This browser does not support Web Serial. Use a Chromium-based browser
+      (Chrome, Edge) to use this tool.
+    </p>
+
+    <div id="toolbar">
+      <div id="actions">
+        <button id="btn-connect">🔌 Connect</button>
+        <button id="btn-refresh" data-requires-connection disabled>
+          🔄 Refresh
+        </button>
+        <button id="btn-write" data-requires-connection disabled>
+          💾 Write to radio
+        </button>
+        <button
+          id="btn-reset"
+          data-requires-connection
+          disabled
+          class="secondary"
+        >
+          🔁 Reboot
+        </button>
+        <button id="btn-dfu" data-requires-connection disabled class="contrast">
+          🛠️ Enter DFU / bootloader mode
+        </button>
+      </div>
+      <div id="message"></div>
+    </div>
+
+    <section>
+      <h2>Codeplug</h2>
+      <form id="codeplug-form" onsubmit="return false;">
+        <div id="codeplug-fields"></div>
+        <div id="readonly-status">
+          <p>
+            <strong>Calibration:</strong> <span id="status-calibration"></span>
+          </p>
+          <p><strong>Storage:</strong> <span id="status-storage"></span></p>
+        </div>
+      </form>
+    </section>
+
+    <section>
+      <details id="raw-details">
+        <summary>Raw console output</summary>
+        <pre id="rawlog"></pre>
+      </details>
+    </section>
+
+    <dialog id="reboot-confirm-dialog">
+      <article>
+        <h3>Reboot the radio?</h3>
+        <p>
+          The console connection will close immediately. Reconnect once the
+          radio has finished rebooting.
+        </p>
+        <footer>
+          <button id="btn-reboot-cancel" class="secondary">Cancel</button>
+          <button id="btn-reboot-confirm" class="contrast">Reboot</button>
+        </footer>
+      </article>
+    </dialog>
+
+    <dialog id="dfu-confirm-dialog">
+      <article>
+        <h3>Enter DFU / bootloader mode?</h3>
+        <p>
+          This puts the radio in its ROM bootloader, ready to be reflashed. The
+          console connection will close immediately. The radio will stay in
+          bootloader mode until new firmware is flashed, or it is power-cycled.
+        </p>
+        <footer>
+          <button id="btn-dfu-cancel" class="secondary">Cancel</button>
+          <button id="btn-dfu-confirm" class="contrast">Enter DFU mode</button>
+        </footer>
+      </article>
+    </dialog>
+
+    <dialog id="dfu-done-dialog">
+      <article>
+        <h3>Radio is in bootloader mode</h3>
+        <p>
+          The serial connection has been closed. Flash new firmware now, or
+          power-cycle the board to return it to normal operation.
+        </p>
+        <footer>
+          <button id="btn-dfu-done-close">Close</button>
+        </footer>
+      </article>
+    </dialog>
+
+    <script src="cfg-schema.js"></script>
+    <script>
+      "use strict";
+
+      const FIELD_LABELS = {
+        callsign: "Callsign",
+        ssid: "SSID",
+        dest: "Destination callsign",
+        destssid: "Destination SSID",
+        path: "Digipeater path",
+        symtable: "Symbol table",
+        symbol: "Symbol",
+        freq: "TX frequency (Hz)",
+        power: "TX power",
+        comment: "Comment",
+        interval: "TX interval (s)",
+        syncsec: "TX schedule second",
+        syncoff: "TX stagger offset (s)",
+      };
+
+      // Together: phase = (syncsec + syncoff) mod interval; a beacon transmits whenever
+      // (seconds-of-day mod interval) == phase (src/link/aprs.c). Both fields alone are
+      // ambiguous about what they actually schedule, hence the longer hints.
+      const FIELD_HINTS = {
+        syncsec:
+          "which second within each TX interval cycle to transmit on (TX stagger offset is added to this, which by default is pseudorandomized from this device's hardware ID)",
+        syncoff: "255 = auto",
+        // Si4063 PA_PWR_LVL is a raw register value, not dBm -- this mapping is from the
+        // datasheet (via rs41ng's own web config tool for the same chip). Non-linear, so
+        // interpolating between points is a rough guide only, not exact.
+        power:
+          "Si4063 raw level → output power: 7→0 dBm · 10→3.3 dBm · 14→6.2 dBm · 22→10.2 dBm · 32→13.2 dBm (recommended) · 48→16.7 dBm · 80→20.1 dBm · 127→21.5 dBm",
+      };
+
+      // 255 is codeplug.h's sentinel for "unset -- firmware derives an offset from the device
+      // ID" (not a value "cfg set syncoff" itself accepts, which only takes 0-59) -- shown as
+      // "auto" instead of the raw number so it doesn't read as a literal offset in seconds.
+      function displayValueFor(key, raw) {
+        if (key === "syncoff" && raw === "255") return "auto";
+        return raw;
+      }
+
+      // --- transport -------------------------------------------------------
+
+      let port = null;
+      let writer = null;
+      let reader = null;
+      let readLoopDone = null;
+      const lineListeners = new Set();
+      let commandInFlight = false;
+      // Set to the active sendCommand() call's own abort function while one is in flight, so
+      // disconnectPort() can release it immediately (see below) -- otherwise a command started
+      // just before a cancel/disconnect sits there orphaned until its own timeout fires, and
+      // commandInFlight stays stuck true until then, rejecting anything sent in the meantime
+      // (e.g. an immediate reconnect) with "a command is already in flight".
+      let activeCommandAbort = null;
+      let lastSnapshot = {};
+
+      function appendRawLine(line) {
+        const pre = document.getElementById("rawlog");
+        pre.textContent += line + "\n";
+        pre.scrollTop = pre.scrollHeight;
+      }
+
+      function handleLine(line) {
+        appendRawLine(line);
+        for (const fn of lineListeners) fn(line);
+      }
+
+      async function readLoop(readable) {
+        const textDecoder = new TextDecoderStream();
+        const streamClosed = readable
+          .pipeTo(textDecoder.writable)
+          .catch(() => {});
+        reader = textDecoder.readable.getReader();
+        let buf = "";
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buf += value;
+            let idx;
+            while ((idx = buf.search(/[\r\n]/)) >= 0) {
+              const line = buf.slice(0, idx);
+              let consumed = idx + 1;
+              if (buf[idx] === "\r" && buf[idx + 1] === "\n") consumed++;
+              buf = buf.slice(consumed);
+              if (line.length > 0) handleLine(line);
+            }
+          }
+        } catch (e) {
+          // port closed/reader cancelled -- normal on disconnect
+        } finally {
+          try {
+            reader.releaseLock();
+          } catch (e) {}
+        }
+        await streamClosed;
+      }
+
+      const COMMAND_TIMEOUT_MS = 5000;
+
+      // Waits for the next OK / ERR <n> terminator, collecting non-#-prefixed lines seen in between.
+      // One command in flight at a time -- the firmware silently drops a line sent while it's still
+      // dispatching the previous one (console_cmd.c), so overlapping calls are rejected outright.
+      // A timeout releases the lock even if a terminator never arrives -- a command whose handler
+      // turns out not to return (like "dfu"/"reset", see below) must never wedge every command
+      // after it; this is the fallback if a case like that gets missed.
+      function sendCommand(cmd) {
+        if (commandInFlight) {
+          return Promise.reject(new Error("a command is already in flight"));
+        }
+        commandInFlight = true;
+        const bodyLines = [];
+        return new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            finish();
+            reject(new Error(`"${cmd}" timed out waiting for a response`));
+          }, COMMAND_TIMEOUT_MS);
+          const listener = (line) => {
+            if (line.startsWith("#")) return;
+            if (/^OK$/.test(line)) {
+              finish();
+              resolve({ ok: true, code: 0, lines: bodyLines });
+              return;
+            }
+            const err = /^ERR (-?\d+)$/.exec(line);
+            if (err) {
+              finish();
+              resolve({
+                ok: false,
+                code: parseInt(err[1], 10),
+                lines: bodyLines,
+              });
+              return;
+            }
+            bodyLines.push(line);
+          };
+          const finish = () => {
+            clearTimeout(timer);
+            lineListeners.delete(listener);
+            commandInFlight = false;
+            activeCommandAbort = null;
+          };
+          activeCommandAbort = () => {
+            finish();
+            reject(new Error(`"${cmd}" aborted (disconnected)`));
+          };
+          lineListeners.add(listener);
+          writer.write(new TextEncoder().encode(cmd + "\r")).catch((e) => {
+            finish();
+            reject(e);
+          });
+        });
+      }
+
+      // "dfu" never returns from its handler (bootloader_enter_dfu() is noreturn), so it never prints
+      // an OK/ERR terminator -- sendCommand() would hang waiting for one. Write raw and tear the
+      // connection down immediately instead, matching tools/flash_pre_dfu.py's own behavior.
+      async function sendDfuAndDisconnect() {
+        await writer.write(new TextEncoder().encode("dfu\r"));
+        await disconnectPort();
+      }
+
+      // Same story as "dfu": cmd_reset() calls sys_reboot(), which is FUNC_NORETURN (Zephyr's
+      // zephyr/sys/reboot.h) -- it never returns, so no OK/ERR ever arrives either. AGENTS.md
+      // notes the console connection *can* stay open across a reset (the boot log just reprints
+      // on it), but disconnecting here anyway forces a clean reconnect afterward -- simpler than
+      // reasoning about in-flight UART state across a hardware reset, and it puts "reboot" and
+      // "dfu" through the same fresh-state-on-reconnect flow.
+      async function sendResetAndDisconnect() {
+        await writer.write(new TextEncoder().encode("reset\r"));
+        await disconnectPort();
+      }
+
+      async function disconnectPort() {
+        if (activeCommandAbort) activeCommandAbort();
+        try {
+          if (reader) await reader.cancel();
+        } catch (e) {}
+        try {
+          if (writer) {
+            await writer.close();
+          }
+        } catch (e) {}
+        try {
+          if (readLoopDone) await readLoopDone;
+        } catch (e) {}
+        try {
+          if (port) await port.close();
+        } catch (e) {}
+        port = null;
+        writer = null;
+        reader = null;
+        readLoopDone = null;
+        setStatus("disconnected");
+      }
+
+      // --- UI helpers --------------------------------------------------------
+
+      // state: "disconnected" | "connecting" | "connected". "connecting" is the gap between
+      // the port actually opening and refreshInfoAndForm() confirming there's real firmware on
+      // the other end -- without it, a port that opens but doesn't answer (wrong device, no
+      // firmware) sits there reading as fully "Connected" with stale "Not connected" text for
+      // as long as the info command takes to time out.
+      function setStatus(state) {
+        const pill = document.getElementById("status-pill");
+        const label = pill.querySelector(".label");
+        const connectBtn = document.getElementById("btn-connect");
+
+        pill.classList.remove("connected", "connecting");
+
+        if (state === "connecting") {
+          pill.classList.add("connecting");
+          label.textContent = "Connecting…";
+          // Stays clickable, as "Cancel" rather than "Connect" -- if the connect attempt gets
+          // stuck (bad port, unresponsive device), the user has an immediate way out instead of
+          // waiting on sendCommand()'s 5s per-command timeout. `port` is already set by this
+          // point (connect() assigns it right after requestPort() resolves), so the existing
+          // click handler's "if (port) disconnectPort()" branch already does the right thing.
+          connectBtn.textContent = "⏏️ Cancel";
+          connectBtn.disabled = false;
+          document
+            .querySelectorAll("[data-requires-connection]")
+            .forEach((el) => {
+              el.disabled = true;
+            });
+          return;
+        }
+
+        const connected = state === "connected";
+        if (connected) {
+          pill.classList.add("connected");
+        } else {
+          label.textContent = "Not connected";
+        }
+        connectBtn.textContent = connected ? "⏏️ Disconnect" : "🔌 Connect";
+        connectBtn.disabled = false;
+        document
+          .querySelectorAll("[data-requires-connection]")
+          .forEach((el) => {
+            el.disabled = !connected;
+          });
+      }
+
+      const MESSAGE_TOAST_MS = 6000;
+      let messageFadeTimer = null;
+
+      // kind: "success" (green), "info" (amber), or "error" (red) -- traffic-light semantics.
+      function showMessage(text, kind) {
+        const el = document.getElementById("message");
+        el.textContent = text;
+        el.className = (kind || "info") + " show";
+        if (messageFadeTimer) clearTimeout(messageFadeTimer);
+        messageFadeTimer = setTimeout(fadeOutMessage, MESSAGE_TOAST_MS);
+      }
+
+      // Removing "show" alone (not textContent/className) triggers the same CSS opacity/
+      // transform transition as the auto-fade timeout -- used for both, so a click-to-dismiss
+      // looks identical to letting it time out. #message's base rule (no "show") already sets
+      // pointer-events: none, so it stops intercepting clicks the instant the fade starts, not
+      // just once the transition visually finishes.
+      function fadeOutMessage() {
+        const el = document.getElementById("message");
+        el.classList.remove("show");
+        if (messageFadeTimer) {
+          clearTimeout(messageFadeTimer);
+          messageFadeTimer = null;
+        }
+      }
+
+      // Hard reset, no fade -- for clearing a stale toast right as a new action starts, not for
+      // dismissing a currently-visible one (see fadeOutMessage() for that).
+      function clearMessage() {
+        fadeOutMessage();
+        document.getElementById("message").textContent = "";
+      }
+
+      function stripLevelPrefix(line) {
+        return line.replace(/^[IWE]: /, "");
+      }
+
+      function parseCfgKV(line) {
+        const m = /^cfg: (\w+)=(.*)$/.exec(stripLevelPrefix(line));
+        if (!m) return null;
+        let value = m[2];
+        if (value.startsWith('"') && value.endsWith('"'))
+          value = value.slice(1, -1);
+        return { key: m[1], value };
+      }
+
+      // Parses "cfg list"'s two read-only status lines (src/codeplug.c's cmd_list()) into plain
+      // English. Falls back to the raw line if the format doesn't match -- still informative,
+      // and self-healing if that format ever changes without this parser being updated to match.
+      function formatCalibration(line) {
+        if (!line) return "unknown";
+        if (/calibration not yet converged/.test(line)) {
+          return "not yet converged";
+        }
+        const m =
+          /po_offset=(-?\d+) converged_temp=(-?\d+) \(1\/100 C\) model_q8=(-?\d+)\/(-?\d+)\/(-?\d+)/.exec(
+            line,
+          );
+        if (!m) return line;
+        const [, po, temp100, a, b, c] = m;
+        const tempC = (parseInt(temp100, 10) / 100).toFixed(1);
+        return `converged at ${tempC}°C (PO offset ${po}, model a/b/c = ${a}/${b}/${c})`;
+      }
+
+      function formatStorage(line) {
+        if (!line) return "unknown";
+        const m =
+          /store (loaded|defaults \(nothing valid stored\)) \(slot=(\d+) seq=(\d+)\) crc_fail_count=(\d+)/.exec(
+            line,
+          );
+        if (!m) return line;
+        const [, status, slot, seq, crcFails] = m;
+        const base = status.startsWith("loaded")
+          ? `loaded from slot ${slot} (sequence ${seq})`
+          : "using compiled defaults (nothing valid stored yet)";
+        const crcSuffix =
+          crcFails !== "0"
+            ? `, ${crcFails} CRC failure${crcFails === "1" ? "" : "s"}`
+            : "";
+        return base + crcSuffix;
+      }
+
+      // --- codeplug form -------------------------------------------------------
+
+      function buildForm() {
+        const container = document.getElementById("codeplug-fields");
+        container.innerHTML = "";
+        for (const field of window.CFG_SCHEMA) {
+          const label = document.createElement("label");
+          // A real element, not a bare text node -- needs to be its own subgrid row item (see
+          // the #codeplug-fields label CSS) so label/input/hint line up across a row of fields.
+          const labelText = document.createElement("span");
+          // Range comes straight from cfg-schema.js (generated from src/codeplug.c's own
+          // validate_range() calls, see tools/gen_webconfig_schema.py) rather than being
+          // hand-written per field -- can't drift from what "cfg set" actually accepts.
+          const name = FIELD_LABELS[field.key] || field.key;
+          labelText.textContent =
+            field.type === "int"
+              ? `${name} (${field.min.toLocaleString("en-US")}-${field.max.toLocaleString("en-US")})`
+              : name;
+          label.appendChild(labelText);
+          const input = document.createElement("input");
+          input.id = "field-" + field.key;
+          input.dataset.key = field.key;
+          if (field.type === "int") {
+            input.type = "number";
+            input.min = field.min;
+            input.max = field.max;
+          } else {
+            input.type = "text";
+            if (field.maxLength) input.maxLength = field.maxLength;
+            if (field.pattern) input.pattern = field.pattern;
+          }
+          if (field.key === "syncoff") {
+            // Needs to be able to display the literal word "auto" (see displayValueFor()),
+            // which a native number input can't hold -- text input with the same 0-59 shape
+            // plus "auto" instead.
+            input.type = "text";
+            input.removeAttribute("min");
+            input.removeAttribute("max");
+            input.pattern = "auto|[0-9]|[1-5][0-9]";
+          }
+          label.appendChild(input);
+          if (FIELD_HINTS[field.key]) {
+            const hint = document.createElement("small");
+            hint.textContent = FIELD_HINTS[field.key];
+            label.appendChild(hint);
+          }
+          container.appendChild(label);
+        }
+      }
+
+      function populateForm(values) {
+        for (const field of window.CFG_SCHEMA) {
+          const input = document.getElementById("field-" + field.key);
+          if (input && values[field.key] !== undefined) {
+            input.value = displayValueFor(field.key, values[field.key]);
+          }
+        }
+      }
+
+      async function refreshInfoAndForm() {
+        const infoResult = await sendCommand("info");
+        const info = {};
+        for (const line of infoResult.lines) {
+          const m = /^(make|board|firmware|serial): (.*)$/.exec(
+            stripLevelPrefix(line),
+          );
+          if (m) info[m[1]] = m[2];
+        }
+        const pill = document.getElementById("status-pill");
+        pill.querySelector(".label").textContent =
+          "Connected — Make: " +
+          (info.make || "?") +
+          " · Model: " +
+          (info.board || "?") +
+          " · Label: " +
+          (info.serial || "?") +
+          " · Firmware: " +
+          (info.firmware || "?");
+
+        const listResult = await sendCommand("cfg list");
+        const values = {};
+        let xoLine = "";
+        let storeLine = "";
+        for (const line of listResult.lines) {
+          const kv = parseCfgKV(line);
+          if (kv) {
+            values[kv.key] = kv.value;
+            continue;
+          }
+          const stripped = stripLevelPrefix(line);
+          if (stripped.startsWith("cfg: xo_tune")) xoLine = stripped;
+          else if (stripped.startsWith("cfg: store")) storeLine = stripped;
+        }
+        lastSnapshot = values;
+        populateForm(values);
+        document.getElementById("status-calibration").textContent =
+          formatCalibration(xoLine);
+        document.getElementById("status-storage").textContent =
+          formatStorage(storeLine);
+      }
+
+      async function writeToRadio() {
+        clearMessage();
+        const errors = [];
+        let changed = false;
+
+        for (const field of window.CFG_SCHEMA) {
+          const input = document.getElementById("field-" + field.key);
+          const newValue = input.value;
+          const oldValue = displayValueFor(
+            field.key,
+            lastSnapshot[field.key] ?? "",
+          );
+          if (newValue === oldValue) continue;
+          changed = true;
+          const result = await sendCommand(
+            "cfg set " + field.key + " " + newValue,
+          );
+          const rejected = result.lines.find((l) =>
+            /rejected value|unknown key/.test(l),
+          );
+          if (rejected) errors.push(stripLevelPrefix(rejected));
+        }
+
+        if (errors.length > 0) {
+          showMessage(
+            "Some fields were rejected:\n" + errors.join("\n"),
+            "error",
+          );
+          return;
+        }
+        if (!changed) {
+          showMessage("No changes to write.", "info");
+          return;
+        }
+
+        const saveResult = await sendCommand("cfg save");
+        if (saveResult.ok) {
+          showMessage("Saved to radio.", "success");
+          await refreshInfoAndForm();
+        } else {
+          showMessage("Save failed (ERR " + saveResult.code + ").", "error");
+        }
+      }
+
+      // --- wiring -------------------------------------------------------
+
+      // Set by the "Cancel" click path (see setStatus()) right before it tears the connection
+      // down itself, so connect()'s own catch block -- which the forced teardown also causes to
+      // fire, via a rejected write/read somewhere in its chain -- doesn't also show a confusing
+      // "Connect failed" toast on top of the cancel's own message.
+      let connectCancelling = false;
+
+      async function connect() {
+        clearMessage();
+        connectCancelling = false;
+        try {
+          port = await navigator.serial.requestPort();
+          await port.open({ baudRate: 115200 });
+          writer = port.writable.getWriter();
+          readLoopDone = readLoop(port.readable);
+          setStatus("connecting");
+          await refreshInfoAndForm();
+          setStatus("connected");
+          showMessage("Connected.", "success");
+        } catch (e) {
+          if (!connectCancelling) {
+            showMessage("Connect failed: " + e.message, "error");
+          }
+          await disconnectPort();
+        }
+      }
+
+      function init() {
+        buildForm();
+
+        document
+          .getElementById("message")
+          .addEventListener("click", fadeOutMessage);
+
+        if (!("serial" in navigator)) {
+          document.getElementById("unsupported-notice").hidden = false;
+          document.getElementById("btn-connect").disabled = true;
+          return;
+        }
+
+        document.getElementById("btn-connect").addEventListener("click", () => {
+          if (port) {
+            const cancelling = !document
+              .getElementById("status-pill")
+              .classList.contains("connected");
+            connectCancelling = cancelling;
+            disconnectPort()
+              .then(() =>
+                showMessage(
+                  cancelling ? "Connect cancelled." : "Disconnected.",
+                  "info",
+                ),
+              )
+              .catch((e) => showMessage(e.message, "error"));
+          } else {
+            connect();
+          }
+        });
+        document.getElementById("btn-refresh").addEventListener("click", () => {
+          refreshInfoAndForm()
+            .then(() => showMessage("Refreshed.", "success"))
+            .catch((e) => showMessage(e.message, "error"));
+        });
+        document.getElementById("btn-write").addEventListener("click", () => {
+          writeToRadio().catch((e) => showMessage(e.message, "error"));
+        });
+        const rebootConfirmDialog = document.getElementById(
+          "reboot-confirm-dialog",
+        );
+
+        document.getElementById("btn-reset").addEventListener("click", () => {
+          rebootConfirmDialog.showModal();
+        });
+        document
+          .getElementById("btn-reboot-cancel")
+          .addEventListener("click", () => {
+            rebootConfirmDialog.close();
+          });
+        document
+          .getElementById("btn-reboot-confirm")
+          .addEventListener("click", () => {
+            rebootConfirmDialog.close();
+            sendResetAndDisconnect()
+              .then(() =>
+                showMessage(
+                  "Reboot sent — reconnect once the radio is back up.",
+                  "success",
+                ),
+              )
+              .catch((e) => showMessage(e.message, "error"));
+          });
+
+        const dfuConfirmDialog = document.getElementById("dfu-confirm-dialog");
+        const dfuDoneDialog = document.getElementById("dfu-done-dialog");
+
+        document.getElementById("btn-dfu").addEventListener("click", () => {
+          dfuConfirmDialog.showModal();
+        });
+        document
+          .getElementById("btn-dfu-cancel")
+          .addEventListener("click", () => {
+            dfuConfirmDialog.close();
+          });
+        document
+          .getElementById("btn-dfu-confirm")
+          .addEventListener("click", async () => {
+            dfuConfirmDialog.close();
+            try {
+              await sendDfuAndDisconnect();
+              showMessage("Entering DFU mode.", "success");
+              dfuDoneDialog.showModal();
+            } catch (e) {
+              showMessage("DFU failed: " + e.message, "error");
+            }
+          });
+        document
+          .getElementById("btn-dfu-done-close")
+          .addEventListener("click", () => {
+            dfuDoneDialog.close();
+          });
+      }
+
+      init();
+    </script>
+  </body>
+</html>

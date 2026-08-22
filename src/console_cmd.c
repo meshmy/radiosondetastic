@@ -12,8 +12,40 @@
 
 #include "console_cmd.h"
 #include "drivers/bootloader.h"
+#include "drivers/i2c_eeprom.h"
 
 LOG_MODULE_REGISTER(console_cmd);
+
+#ifndef APP_GIT_VERSION
+#define APP_GIT_VERSION "unknown"
+#endif
+
+#ifndef APP_BOARD_VENDOR
+#define APP_BOARD_VENDOR "unknown"
+#endif
+
+void console_cmd_print_info(void)
+{
+	// APP_BOARD_VENDOR comes from board.yml's "vendor:" field (zephyr/CMakeLists.txt) --
+	// board.yml isn't otherwise exposed to C, but this way it isn't hand-duplicated either.
+	LOG_INF("make: %s", APP_BOARD_VENDOR);
+	LOG_INF("board: %s", CONFIG_BOARD);
+	LOG_INF("firmware: %s", APP_GIT_VERSION);
+	// The sonde's factory-programmed serial (matches the physical label, e.g. "2005 2648") --
+	// not the STM32's own silicon UID, which isn't what's printed on the unit. Only valid once
+	// i2c_eeprom_init() has read it (main.c calls this after that, not before).
+	LOG_INF("serial: %s", i2c_eeprom_sonde_serial());
+}
+
+static int cmd_info(const char *args)
+{
+	ARG_UNUSED(args);
+
+	console_cmd_print_info();
+	return 0;
+}
+
+CONSOLE_CMD_REGISTER(info, cmd_info, "show firmware/board/serial info");
 
 const char *console_args_trim(const char *args)
 {

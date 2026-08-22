@@ -149,6 +149,13 @@ CONSOLE_CMD_REGISTER(i2c, i2c_eeprom_cmd,
 #define I2C_SERIAL_ADDR      I2C_EEPROM_USER_ADDR
 #define I2C_SERIAL_OFFSET    0x0088
 
+static char sonde_serial[10] = "unknown";
+
+const char *i2c_eeprom_sonde_serial(void)
+{
+	return sonde_serial;
+}
+
 static void i2c_report_serial(void)
 {
 	uint8_t obuf[2] = {I2C_SERIAL_OFFSET >> 8, I2C_SERIAL_OFFSET & 0xff};
@@ -175,6 +182,7 @@ static void i2c_report_serial(void)
 	}
 	digits[9] = '\0';
 
+	memcpy(sonde_serial, digits, sizeof(sonde_serial));
 	LOG_INF("\033[30;47msonde serial number: %s\033[0m", digits);
 }
 

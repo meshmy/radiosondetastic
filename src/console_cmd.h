@@ -8,6 +8,10 @@
 
 void console_cmd_init(void);
 
+/* Prints board/firmware-version/serial-number as plain LOG_INF lines -- shared by the boot
+ * banner (main.c) and the "info" console command (console_cmd.c) so they can't drift apart. */
+void console_cmd_print_info(void);
+
 /* Skips leading spaces; NULL in yields "" out. Shared by every console
  * command handler's args parsing. */
 const char *console_args_trim(const char *args);
