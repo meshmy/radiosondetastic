@@ -31,10 +31,11 @@ void console_cmd_print_info(void)
 	LOG_INF("make: %s", APP_BOARD_VENDOR);
 	LOG_INF("board: %s", CONFIG_BOARD);
 	LOG_INF("firmware: %s", APP_GIT_VERSION);
-	// The sonde's factory-programmed serial (matches the physical label, e.g. "2005 2648") --
-	// not the STM32's own silicon UID, which isn't what's printed on the unit. Only valid once
-	// i2c_eeprom_init() has read it (main.c calls this after that, not before).
+	// The sonde's factory-programmed serial, in both printed forms (i2c_eeprom.h) -- not the
+	// STM32's own silicon UID. Only valid once i2c_eeprom_init() has read them (main.c calls
+	// this after that, not before).
 	LOG_INF("serial: %s", i2c_eeprom_sonde_serial());
+	LOG_INF("serial_ext: %s", i2c_eeprom_sonde_serial_ext());
 }
 
 static int cmd_info(const char *args)

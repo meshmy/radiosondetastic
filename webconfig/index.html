@@ -655,7 +655,7 @@
         const infoResult = await sendCommand("info");
         const info = {};
         for (const line of infoResult.lines) {
-          const m = /^(make|board|firmware|serial): (.*)$/.exec(
+          const m = /^(make|board|firmware|serial|serial_ext): (.*)$/.exec(
             stripLevelPrefix(line),
           );
           if (m) info[m[1]] = m[2];
@@ -667,7 +667,7 @@
           " · Model: " +
           (info.board || "?") +
           " · Label: " +
-          (info.serial || "?") +
+          (info.serial_ext || "?") +
           " · Firmware: " +
           (info.firmware || "?");
 

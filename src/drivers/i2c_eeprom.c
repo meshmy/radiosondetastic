@@ -147,20 +147,31 @@ CONSOLE_CMD_REGISTER(i2c, i2c_eeprom_cmd,
  * every access to that memory, not just the serial-number read below */
 #define I2C_EEPROM_USER_ADDR 0x53
 #define I2C_SERIAL_ADDR      I2C_EEPROM_USER_ADDR
-#define I2C_SERIAL_OFFSET    0x0088
+/* A second factory field (little-endian uint16) the external label splices into the 0x0088
+ * serial; the internal label omits it. Confirmed against two units' EEPROM dumps. */
+#define I2C_SERIAL_EXT_OFFSET 0x0082
+#define I2C_SERIAL_OFFSET     0x0088
+#define I2C_SERIAL_READ_LEN   (I2C_SERIAL_OFFSET + 4 - I2C_SERIAL_EXT_OFFSET)
 
 static char sonde_serial[10] = "unknown";
+static char sonde_serial_ext[14] = "unknown";
 
 const char *i2c_eeprom_sonde_serial(void)
 {
 	return sonde_serial;
 }
 
+const char *i2c_eeprom_sonde_serial_ext(void)
+{
+	return sonde_serial_ext;
+}
+
 static void i2c_report_serial(void)
 {
-	uint8_t obuf[2] = {I2C_SERIAL_OFFSET >> 8, I2C_SERIAL_OFFSET & 0xff};
-	uint8_t buf[4];
+	uint8_t obuf[2] = {I2C_SERIAL_EXT_OFFSET >> 8, I2C_SERIAL_EXT_OFFSET & 0xff};
+	uint8_t buf[I2C_SERIAL_READ_LEN];
 	uint32_t serial;
+	uint16_t ext_code;
 	char digits[10];
 
 	if (i2c_write_read(i2c_dev, I2C_SERIAL_ADDR, obuf, sizeof(obuf), buf, sizeof(buf)) != 0) {
@@ -168,22 +179,42 @@ static void i2c_report_serial(void)
 		return;
 	}
 
-	serial = (uint32_t)buf[0] | ((uint32_t)buf[1] << 8) | ((uint32_t)buf[2] << 16) |
-		 ((uint32_t)buf[3] << 24);
+	ext_code = (uint16_t)buf[0] | ((uint16_t)buf[1] << 8);
+	serial = (uint32_t)buf[6] | ((uint32_t)buf[7] << 8) | ((uint32_t)buf[8] << 16) |
+		 ((uint32_t)buf[9] << 24);
 
 	// digits[4] is the label's group separator, so fill around it
-	for (int i = 8; i >= 0; i--) {
-		if (i == 4) {
-			digits[i] = ' ';
-			continue;
+	{
+		uint32_t s = serial;
+
+		for (int i = 8; i >= 0; i--) {
+			if (i == 4) {
+				digits[i] = ' ';
+				continue;
+			}
+			digits[i] = '0' + (s % 10);
+			s /= 10;
 		}
-		digits[i] = '0' + (serial % 10);
-		serial /= 10;
 	}
 	digits[9] = '\0';
-
 	memcpy(sonde_serial, digits, sizeof(sonde_serial));
-	LOG_INF("\033[30;47msonde serial number: %s\033[0m", digits);
+
+	// first 2 digits + ext_code (3 digits) + '-' + last 6 digits, e.g. 20052648/247 -> "20247-052648"
+	sonde_serial_ext[0] = digits[0];
+	sonde_serial_ext[1] = digits[1];
+	sonde_serial_ext[2] = '0' + (ext_code / 100) % 10;
+	sonde_serial_ext[3] = '0' + (ext_code / 10) % 10;
+	sonde_serial_ext[4] = '0' + ext_code % 10;
+	sonde_serial_ext[5] = '-';
+	sonde_serial_ext[6] = digits[2];
+	sonde_serial_ext[7] = digits[3];
+	sonde_serial_ext[8] = digits[5];
+	sonde_serial_ext[9] = digits[6];
+	sonde_serial_ext[10] = digits[7];
+	sonde_serial_ext[11] = digits[8];
+	sonde_serial_ext[12] = '\0';
+
+	LOG_INF("\033[30;47msonde serial number: %s (label: %s)\033[0m", digits, sonde_serial_ext);
 }
 
 int i2c_eeprom_read_range(uint16_t off, uint8_t *buf, size_t len)

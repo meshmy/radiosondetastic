@@ -7,10 +7,15 @@
 
 void i2c_eeprom_init(void);
 
-/* Sonde serial number as read from factory memory at init (the physical unit's printed label,
- * e.g. "2005 2648") -- distinct from the STM32's own silicon UID (hwinfo_get_device_id()).
- * Cached at init, not re-read per call. "unknown" if the read failed or hasn't run yet. */
+/* Sonde serial number as read from factory memory at init, e.g. "2005 2648" -- distinct from the
+ * STM32's own silicon UID (hwinfo_get_device_id()). Cached at init; "unknown" if the read failed
+ * or hasn't run yet. */
 const char *i2c_eeprom_sonde_serial(void);
+
+/* Same serial, reformatted as GRAW's other printed label, e.g. "20247-052648" for "2005 2648" --
+ * splices in a second factory field the first form omits. Cached alongside
+ * i2c_eeprom_sonde_serial(); "unknown" under the same conditions. */
+const char *i2c_eeprom_sonde_serial_ext(void);
 
 /* Raw range read, no offset restriction -- codeplug.c uses this for its slots inside
  * 0x0160-0x01FF, but nothing stops reading the factory calibration region too */
