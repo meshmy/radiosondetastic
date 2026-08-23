@@ -18,7 +18,11 @@ static const struct device *const longpress_dev = DEVICE_DT_GET(DT_NODELABEL(lon
 static const struct device *const power_hold_dev = DEVICE_DT_GET(DT_NODELABEL(power_hold));
 static const struct device *const dfu_longpress_dev = DEVICE_DT_GET(DT_NODELABEL(dfu_longpress));
 
-/* Set when the 3s power-off threshold fires; power is cut only on release (button_callback),
+/* Set once power_wait_for_latch() completes -- the three callbacks below no-op until then.
+ * volatile: written from main()'s thread, read from the callbacks' workqueue thread. */
+static volatile bool power_latched;
+
+/* Set when the power-off threshold fires; power is cut only on release (button_callback),
  * so a hold continuing toward DFU isn't cut short */
 static bool power_off_armed;
 
@@ -29,6 +33,10 @@ static bool dfu_armed;
 static void button_callback(struct input_event *evt, void *user_data)
 {
 	ARG_UNUSED(user_data);
+
+	if (!power_latched) {
+		return;
+	}
 
 	if (evt->type != INPUT_EV_KEY || evt->code != INPUT_KEY_0) {
 		return;
@@ -76,6 +84,10 @@ static void longpress_callback(struct input_event *evt, void *user_data)
 {
 	ARG_UNUSED(user_data);
 
+	if (!power_latched) {
+		return;
+	}
+
 	if (evt->type != INPUT_EV_KEY || evt->code != INPUT_KEY_POWER || !evt->value) {
 		return;
 	}
@@ -92,6 +104,10 @@ static void dfu_longpress_callback(struct input_event *evt, void *user_data)
 {
 	ARG_UNUSED(user_data);
 
+	if (!power_latched) {
+		return;
+	}
+
 	if (evt->type != INPUT_EV_KEY || evt->code != INPUT_KEY_F13 || !evt->value) {
 		return;
 	}
@@ -106,6 +122,51 @@ INPUT_CALLBACK_DEFINE(dfu_longpress_dev, dfu_longpress_callback, NULL);
  * drift out of sync with the delays the input subsystem actually uses */
 #define POWER_OFF_DELAY_MS DT_PROP(DT_NODELABEL(longpress), long_delay_ms)
 #define DFU_DELAY_MS       DT_PROP(DT_NODELABEL(dfu_longpress), long_delay_ms)
+
+/* Margin before unmasking the callbacks above: longpress_callback's own event for this same
+ * hold, via gpio-keys debounce + dispatch, can still land a little after our wait finishes. */
+#define POWER_LATCH_SETTLE_MS 300
+
+/* .noinit: survives the system reset power_request_fast_reboot()'s caller triggers, but not
+ * a power loss -- an unrelated cold boot won't coincidentally match the magic value */
+#define FAST_REBOOT_MAGIC 0xfa57b007u
+static uint32_t fast_reboot_marker __noinit;
+
+void power_request_fast_reboot(void)
+{
+	fast_reboot_marker = FAST_REBOOT_MAGIC;
+}
+
+static void latch_power_hold(void)
+{
+	if (!device_is_ready(power_hold_dev)) {
+		LOG_ERR("power_hold: regulator not ready, cannot latch power");
+		leds_report_boot_error();
+	} else {
+		regulator_enable(power_hold_dev);
+	}
+	leds_set(LED_ON, true);
+}
+
+/* No GPIO polling: USB can power the MCU independent of the latch, so a pin read can't tell
+ * "held" from "externally powered" -- staying awake this long is evidence enough. */
+void power_wait_for_latch(void)
+{
+	if (fast_reboot_marker == FAST_REBOOT_MAGIC) {
+		fast_reboot_marker = 0;
+		latch_power_hold();
+		power_latched = true;
+		return;
+	}
+
+	leds_blink_start(LED_ON, 500);
+	k_msleep(POWER_OFF_DELAY_MS);
+	leds_blink_stop(LED_ON);
+	latch_power_hold();
+
+	k_msleep(POWER_LATCH_SETTLE_MS);
+	power_latched = true;
+}
 
 void power_init(void)
 {

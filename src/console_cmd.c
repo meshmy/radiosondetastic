@@ -14,6 +14,7 @@
 #include "drivers/bootloader.h"
 #include "drivers/i2c_eeprom.h"
 #include "drivers/leds.h"
+#include "drivers/power.h"
 
 LOG_MODULE_REGISTER(console_cmd);
 
@@ -115,6 +116,7 @@ static int cmd_reset(const char *args)
 
 	LOG_INF("console: 'reset' command received -- rebooting");
 
+	power_request_fast_reboot();
 	bootloader_drain_console_tx();
 	sys_reboot(SYS_REBOOT_COLD);
 	return 0;
