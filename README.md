@@ -112,3 +112,4 @@ A USB-TTL serial adapter (commonly known as an FTDI cable) is required, along wi
 |   USBD-    |      White       |  TXD   |
 |   USBD+    |      Green       |  RXD   |
 |    GND     |      Black       |  GND   |
+
