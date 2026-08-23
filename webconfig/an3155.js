@@ -6,12 +6,13 @@
 // sequences) ported from Gamadril/stm-serial-flasher (MIT), src/api/STMapi.js:
 // https://github.com/Gamadril/stm-serial-flasher
 //
-// Trimmed to only what this board's bootloader needs: no BOOT0/NRST pin toggling (this
-// board enters the bootloader via the console "dfu" command, not external reset
-// control), no STM8 support, no read/read-protection commands. The GET response parsing
-// is reimplemented from the AN3155 spec directly rather than ported, using a buffered
-// byte reader that doesn't depend on how the browser happens to chunk incoming bytes
-// (the ported library's own GET parsing branches on that and admits uncertainty about it).
+// Trimmed to only what this board's bootloader needs: no BOOT0/NRST pin toggling (BOOT0
+// stays a manual physical step for factory-locked radios -- Web Serial has no control
+// over it -- and this board's own firmware enters the bootloader via the console "dfu"
+// command instead), no STM8 support. The GET response parsing is reimplemented from the
+// AN3155 spec directly rather than ported, using a buffered byte reader that doesn't
+// depend on how the browser happens to chunk incoming bytes (the ported library's own GET
+// parsing branches on that and admits uncertainty about it).
 
 (function () {
   "use strict";
@@ -25,6 +26,7 @@
   const CMD_WRITE = 0x31;
   const CMD_ERASE = 0x43;
   const CMD_EXTENDED_ERASE = 0x44;
+  const CMD_READOUT_UNPROTECT = 0x92;
 
   const WRITE_BLOCK_SIZE = 256; // AN3155 max, must be a multiple of 4
 
@@ -192,6 +194,20 @@
       } else {
         throw new Error("bootloader reports no erase command");
       }
+    }
+
+    // Removes readout protection (RDP), mass-erasing flash as an inseparable side effect
+    // (RDP1 -> RDP0 always wipes flash on this chip). No plain/extended variant to choose
+    // between here, unlike eraseGlobal() -- Readout Unprotect is a single command across
+    // AN3155 bootloader versions. The bootloader ACKs the command, then ACKs again once
+    // the erase completes, then resets internally -- that reset happens on the MCU side
+    // regardless of what the host does, so the caller's reader/writer/serialPort go stale
+    // right after this returns and must be closed and reopened to talk to the bootloader
+    // again (mirrors the AN3155 spec and stm32flash's -k implementation).
+    async readoutUnprotect() {
+      await this.write(cmdFrame(CMD_READOUT_UNPROTECT));
+      await this.expectAck(2000);
+      await this.expectAck(30000); // mass erase, same order as eraseGlobal()
     }
 
     async writeMemoryBlock(address, data) {

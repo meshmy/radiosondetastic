@@ -201,6 +201,11 @@
           d="M2 12H4V17H20V12H22V17C22 18.11 21.11 19 20 19H4C2.9 19 2 18.11 2 17V12M12 15L17.55 9.54L16.13 8.13L13 11.25V2H11V11.25L7.88 8.13L6.46 9.55L12 15Z"
         />
       </symbol>
+      <symbol id="icon-lock-open-variant" viewBox="0 0 24 24">
+        <path
+          d="M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H15V6A3,3 0 0,0 12,3A3,3 0 0,0 9,6H7A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18Z"
+        />
+      </symbol>
     </svg>
 
     <header>
@@ -257,6 +262,14 @@
           aria-label="Reboot"
         >
           <svg class="icon"><use href="#icon-restart"></use></svg>
+        </button>
+        <button
+          id="btn-unlock"
+          class="contrast"
+          title="Unlock (read unprotect)"
+          aria-label="Unlock (read unprotect)"
+        >
+          <svg class="icon"><use href="#icon-lock-open-variant"></use></svg>
         </button>
         <button
           id="btn-flash"
@@ -348,6 +361,65 @@
           <button id="btn-flash-cancel" class="secondary">Cancel</button>
           <button id="btn-flash-confirm" class="contrast">Flash</button>
         </footer>
+      </article>
+    </dialog>
+
+    <dialog id="unlock-wizard-dialog">
+      <article>
+        <header>
+          <h3>Unlock radio</h3>
+        </header>
+
+        <div id="unlock-step-prepare">
+          <p>
+            Factory-firmware radios ship with readout protection enabled — the
+            bootloader refuses new firmware until it's removed. This wizard
+            removes it over the serial bootloader.
+          </p>
+          <ol>
+            <li>
+              Prepare the custom Mini-USB cable, but don't connect it yet.
+            </li>
+            <li>
+              Short the BOOT0 pin + 3.3V pins in the middle of the radiosonde's
+              programming header, e.g. with tweezers or a wire.
+            </li>
+            <li>Connect the custom Mini-USB cable.</li>
+          </ol>
+          <p>
+            <strong>Important:</strong> the BOOT0 pins must remain shorted
+            throughout the unlocking procedure — removing readout protection
+            triggers a reset, and the radio needs BOOT0 held high to come back
+            up in the bootloader afterward.
+          </p>
+          <footer>
+            <button id="btn-unlock-cancel-1" class="secondary">Cancel</button>
+            <button id="btn-unlock-prepared" class="contrast">Next</button>
+          </footer>
+        </div>
+
+        <div id="unlock-step-action" hidden>
+          <p>
+            Removing readout protection erases the radio's current flash
+            contents — expected, and required to lift the protection. Keep the
+            BOOT0 pins shorted until this step reports success.
+          </p>
+          <p id="unlock-progress"></p>
+          <footer>
+            <button id="btn-unlock-cancel-2" class="secondary">Cancel</button>
+            <button id="btn-unlock-go" class="contrast">Read unprotect</button>
+          </footer>
+        </div>
+
+        <div id="unlock-step-result" hidden>
+          <p id="unlock-result-text"></p>
+          <footer>
+            <button id="btn-unlock-retry" class="secondary" hidden>
+              Retry
+            </button>
+            <button id="btn-unlock-done" class="contrast">Done</button>
+          </footer>
+        </div>
       </article>
     </dialog>
 
@@ -559,6 +631,16 @@
 
       const sleep = AN3155.sleep;
 
+      // Reuses the single already-granted port if there is exactly one (no new browser
+      // permission prompt), otherwise asks the user to pick one. Shared by flashFirmware()
+      // and the unlock wizard.
+      async function getOrRequestPort() {
+        const granted = await navigator.serial.getPorts();
+        return granted.length === 1
+          ? granted[0]
+          : await navigator.serial.requestPort();
+      }
+
       // Opens `serialPort` at bootloader framing (8E1) and asks whether a bootloader is
       // already listening, without sending "dfu" first -- same sync-byte probe as
       // tools/flash_pre_dfu.py::bootloader_present(), for the case where the radio is
@@ -696,16 +778,82 @@
           await disconnectPort();
         }
 
-        const granted = await navigator.serial.getPorts();
-        const serialPort =
-          granted.length === 1
-            ? granted[0]
-            : await navigator.serial.requestPort();
+        const serialPort = await getOrRequestPort();
         const alreadyInBootloader = await probeBootloader(serialPort);
         if (!alreadyInBootloader) {
           await triggerDfuFresh(serialPort);
         }
         await flashViaBootloader(serialPort, bytes);
+      }
+
+      // Removes readout protection over the bootloader. Unlike flashFirmware(), there's no
+      // software "dfu" trigger to fall back on -- factory-locked firmware has no console at
+      // all, so `serialPort` must already be sitting in the bootloader via the wizard's
+      // manual BOOT0-short instructions. Syncs, sends Readout Unprotect (which triggers an
+      // internal reset), then closes and reopens the same port and syncs again -- that
+      // second sync is the actual "did it work" signal: it confirms the radio survived the
+      // reset and came back up live in the bootloader, not just that the unprotect
+      // command's own ACKs were accepted. `onProgress` reports each phase for the wizard's
+      // progress line.
+      async function unlockRadio(serialPort, onProgress) {
+        await serialPort.open({
+          baudRate: BOOTLOADER_BAUD,
+          dataBits: 8,
+          parity: "even",
+          stopBits: 1,
+        });
+        let reader = serialPort.readable.getReader();
+        let writer = serialPort.writable.getWriter();
+        try {
+          const client = new AN3155.Client(reader, writer);
+          await client.flushInput();
+          onProgress("Syncing with bootloader…");
+          await client.sync(5, 500);
+
+          onProgress("Removing readout protection…");
+          await client.readoutUnprotect();
+        } finally {
+          try {
+            await reader.cancel();
+          } catch (e) {}
+          try {
+            reader.releaseLock();
+          } catch (e) {}
+          try {
+            await writer.close();
+          } catch (e) {}
+          try {
+            await serialPort.close();
+          } catch (e) {}
+        }
+
+        onProgress("Waiting for the radio to come back up…");
+        await serialPort.open({
+          baudRate: BOOTLOADER_BAUD,
+          dataBits: 8,
+          parity: "even",
+          stopBits: 1,
+        });
+        reader = serialPort.readable.getReader();
+        writer = serialPort.writable.getWriter();
+        try {
+          const client = new AN3155.Client(reader, writer);
+          await client.flushInput();
+          await client.sync(8, 500); // longer than the flash flow's -- give the reset+reboot room
+        } finally {
+          try {
+            await reader.cancel();
+          } catch (e) {}
+          try {
+            reader.releaseLock();
+          } catch (e) {}
+          try {
+            await writer.close();
+          } catch (e) {}
+          try {
+            await serialPort.close();
+          } catch (e) {}
+        }
       }
 
       // --- UI helpers --------------------------------------------------------
@@ -1030,6 +1178,7 @@
         if (!("serial" in navigator)) {
           document.getElementById("unsupported-notice").hidden = false;
           document.getElementById("btn-connect").disabled = true;
+          document.getElementById("btn-unlock").disabled = true;
           document.getElementById("btn-flash").disabled = true;
           return;
         }
@@ -1166,6 +1315,96 @@
               showMessage("Flash failed: " + e.message, "error");
             }
           });
+
+        const unlockWizardDialog = document.getElementById(
+          "unlock-wizard-dialog",
+        );
+        const unlockStepPrepare = document.getElementById(
+          "unlock-step-prepare",
+        );
+        const unlockStepAction = document.getElementById("unlock-step-action");
+        const unlockStepResult = document.getElementById("unlock-step-result");
+        const unlockProgress = document.getElementById("unlock-progress");
+        const unlockResultText = document.getElementById("unlock-result-text");
+        const btnUnlockRetry = document.getElementById("btn-unlock-retry");
+        const btnUnlockCancel2 = document.getElementById("btn-unlock-cancel-2");
+        const btnUnlockGo = document.getElementById("btn-unlock-go");
+
+        function showUnlockStep(step) {
+          unlockStepPrepare.hidden = step !== "prepare";
+          unlockStepAction.hidden = step !== "action";
+          unlockStepResult.hidden = step !== "result";
+        }
+
+        // Set for the duration of unlockRadio() -- Readout Unprotect triggers a device-side
+        // reset partway through, and unlockRadio() only reports success once it's confirmed
+        // the radio survived that and came back up in the bootloader. Letting the dialog
+        // close mid-run (Cancel, or Escape's native "cancel" event) would abandon that
+        // in-flight session -- and since btn-unlock stays reachable once the modal is gone,
+        // the wizard could be reopened and started again on the same port while the first
+        // run is still using it. Blocking dismissal instead means unlockRadio()'s own
+        // finally blocks are always the ones to close the port, and its second sync() is
+        // always the one to confirm the radio ended up in a clean bootloader state.
+        let unlockInProgress = false;
+
+        document.getElementById("btn-unlock").addEventListener("click", () => {
+          showUnlockStep("prepare");
+          unlockWizardDialog.showModal();
+        });
+        unlockWizardDialog.addEventListener("cancel", (e) => {
+          if (unlockInProgress) e.preventDefault();
+        });
+        document
+          .getElementById("btn-unlock-cancel-1")
+          .addEventListener("click", () => unlockWizardDialog.close());
+        btnUnlockCancel2.addEventListener("click", () => {
+          if (!unlockInProgress) unlockWizardDialog.close();
+        });
+        document
+          .getElementById("btn-unlock-prepared")
+          .addEventListener("click", () => showUnlockStep("action"));
+        document
+          .getElementById("btn-unlock-retry")
+          .addEventListener("click", () => showUnlockStep("action"));
+        document
+          .getElementById("btn-unlock-done")
+          .addEventListener("click", () => unlockWizardDialog.close());
+
+        btnUnlockGo.addEventListener("click", async () => {
+          unlockInProgress = true;
+          btnUnlockGo.disabled = true;
+          btnUnlockCancel2.disabled = true;
+          unlockProgress.textContent = "";
+          try {
+            // Factory-locked firmware has no console to reuse (unlike flashFirmware()'s
+            // sendDfuAndDisconnect() path) -- any live console connection just needs to
+            // get out of the way of the raw bootloader session below.
+            if (port) await disconnectPort();
+            const serialPort = await getOrRequestPort();
+            await unlockRadio(serialPort, (msg) => {
+              unlockProgress.textContent = msg;
+            });
+            unlockResultText.textContent =
+              "Unlock succeeded — the radio is unprotected and already " +
+              "running in the bootloader. You can remove the BOOT0 short " +
+              "now; it won't be needed again unless the radio resets. Use " +
+              "Flash firmware whenever you're ready.";
+            btnUnlockRetry.hidden = true;
+            showUnlockStep("result");
+          } catch (e) {
+            unlockResultText.textContent =
+              "Unlock failed: " +
+              e.message +
+              " — check the BOOT0 pins are still shorted and the cable " +
+              "is connected, then retry.";
+            btnUnlockRetry.hidden = false;
+            showUnlockStep("result");
+          } finally {
+            unlockInProgress = false;
+            btnUnlockGo.disabled = false;
+            btnUnlockCancel2.disabled = false;
+          }
+        });
       }
 
       init();

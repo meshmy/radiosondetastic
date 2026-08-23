@@ -40,6 +40,19 @@ MIT). Works whether or not the tool is currently connected to the console.
 If flashing fails partway, click the button again — the radio will still be
 in the bootloader, and it's safe to erase and rewrite from scratch.
 
+## Unlocking a factory-firmware radio
+
+Factory GRAW firmware ships with readout protection (RDP) enabled, which the
+bootloader refuses to flash over until it's removed. Click the unlock button
+and the wizard walks through it: short the BOOT0 pins on the programming
+header, connect the cable, then click "Read unprotect". This sends the
+AN3155 Readout Unprotect command (also implemented in `an3155.js`), which
+mass-erases flash as a side effect and triggers a reset — the wizard reopens
+the port and re-syncs afterward to confirm the radio came back up live in
+the bootloader before reporting success. See the root `README.md`'s
+"Unlocking" section for the equivalent manual procedure (STM32CubeProgrammer
+/ `stm32flash` / OpenOCD), needed on non-Chromium browsers.
+
 ## Keeping the codeplug form in sync with firmware
 
 `cfg-schema.js` is generated from `src/codeplug.c` by

@@ -96,6 +96,11 @@ Source: [`webconfig/`](webconfig/).
 
 ## Unlocking
 
+The [webconfig tool](webconfig/README.md#unlocking-a-factory-firmware-radio)
+automates this procedure with an Unlock button/wizard in Chromium-based
+browsers. The steps below are the manual/CLI equivalent, needed on other
+browsers or without a Chromium-based browser handy.
+
 The radiosonde must be put in [bootloader mode](#bootloader-mode) first.
 
 - GUI method
