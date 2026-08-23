@@ -23,10 +23,6 @@ int si4063_read_temperature_c100(int32_t *out_c100);
  * power; reconfigures PA4 to GPIO output (inactive). Blocking; do not call from ISR context. */
 int si4063_configure_tx(uint32_t freq_hz, uint8_t power);
 
-/* Reads back the properties si4063_configure_tx() writes, via GET_PROPERTY, into out[0..9] --
- * console-only verification aid (plan §7 step 20, no SDR available this session) */
-int si4063_read_tx_config(uint8_t *out);
-
 /* Keys the PA into TX (CHANGE_STATE) -- call after si4063_configure_tx() and after GPIO3/PA4
  * is already toggling (afsk.c). Blocking; do not call from ISR context. */
 int si4063_enter_tx_state(void);

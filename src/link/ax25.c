@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 
-#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -11,7 +10,6 @@
 
 #include "ax25.h"
 #include "../console_cmd.h"
-#include "../hex.h"
 
 LOG_MODULE_REGISTER(ax25);
 
@@ -238,61 +236,3 @@ bool ax25_build_ui_frame_from_path(const char *dest, uint8_t dest_ssid, const ch
 	return ax25_build_ui_frame(dest, dest_ssid, src, src_ssid, digis, num_digis, info, info_len,
 				   out);
 }
-
-/* Hex-dumps data in 16-byte rows via LOG_INF (every console command reply is
- * LOG_INF, AGENTS.md). linebuf is module-static, not stack-local. */
-static void ax25_log_hex(const uint8_t *data, size_t len)
-{
-	static char linebuf[3 * 16 + 1];
-
-	for (size_t i = 0; i < len; i += 16) {
-		size_t chunk = (len - i > 16) ? 16 : (len - i);
-		size_t pos = 0;
-
-		for (size_t j = 0; j < chunk; j++) {
-			byte_to_hex(data[i + j], &linebuf[pos]);
-			pos += 2;
-			linebuf[pos++] = ' ';
-		}
-		linebuf[pos] = '\0';
-		LOG_INF("  %s", linebuf);
-	}
-}
-
-static void cmd_test(void)
-{
-	static const uint8_t info[] = {'t', 'e', 's', 't'};
-	struct ax25_frame frame;
-
-	bool ok = ax25_build_ui_frame_from_path("APRS", 0, "TEST", 1, "WIDE1-1,WIDE2-1", info,
-						sizeof(info), &frame);
-
-	if (!ok) {
-		LOG_ERR("ax25 test: build failed");
-		return;
-	}
-
-	LOG_INF("ax25 test: raw frame (addr+control+pid+info+fcs), %u bytes:",
-		(unsigned int)frame.raw_len);
-	ax25_log_hex(frame.raw, frame.raw_len);
-
-	LOG_INF("ax25 test: physical bits (flag+stuffed+flag, NRZI), %u bits, packed %u bytes "
-		"(LSB-first per byte):",
-		(unsigned int)frame.bit_count, (unsigned int)((frame.bit_count + 7) / 8));
-	ax25_log_hex(frame.bits, (frame.bit_count + 7) / 8);
-}
-
-static int ax25_cmd(const char *args)
-{
-	args = console_args_trim(args);
-
-	if (args != NULL && strcmp(args, "test") == 0) {
-		cmd_test();
-	} else {
-		LOG_WRN("usage: ax25 test");
-		return -EINVAL;
-	}
-	return 0;
-}
-
-CONSOLE_CMD_REGISTER(ax25, ax25_cmd, "test");
