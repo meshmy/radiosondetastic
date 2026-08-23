@@ -40,10 +40,12 @@ int main(void)
 		gpsdo_init();
 	} else {
 		LOG_ERR("GPSDO: skipped init, Si4063 TCXO not confirmed ready");
+		leds_report_boot_error();
 	}
 	sensor_init();
 	console_cmd_init();
 
+	leds_boot_complete();
 	LOG_INF("init complete");
 
 	return 0;

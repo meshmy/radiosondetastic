@@ -8,6 +8,7 @@
 #include <zephyr/sys/printk.h>
 
 #include "adc.h"
+#include "leds.h"
 
 LOG_MODULE_REGISTER(adc);
 
@@ -139,10 +140,12 @@ void adc_init(void)
 	for (size_t i = 0; i < ARRAY_SIZE(adc_channels); i++) {
 		if (!adc_is_ready_dt(&adc_channels[i])) {
 			LOG_ERR("%s: ADC not ready", adc_names[i]);
+			leds_report_boot_error();
 			return;
 		}
 		if (adc_channel_setup_dt(&adc_channels[i]) < 0) {
 			LOG_ERR("%s: channel setup failed", adc_names[i]);
+			leds_report_boot_error();
 			return;
 		}
 	}

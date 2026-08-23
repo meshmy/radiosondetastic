@@ -10,6 +10,7 @@
 #include <zephyr/sys/printk.h>
 
 #include "si4063.h"
+#include "leds.h"
 #include "../console_cmd.h"
 #include "../hex.h"
 
@@ -203,6 +204,7 @@ void si4063_init(void)
 {
 	if (!gpio_is_ready_dt(&si4063_sdn)) {
 		LOG_ERR("Si4063 SDN: GPIO not ready");
+		leds_report_boot_error();
 		return;
 	}
 	gpio_pin_configure_dt(&si4063_sdn, GPIO_OUTPUT_ACTIVE);
@@ -233,6 +235,7 @@ void si4063_init(void)
 
 	if (!spi_is_ready_dt(&si4063_spi)) {
 		LOG_ERR("Si4063: SPI1 not ready");
+		leds_report_boot_error();
 		return;
 	}
 
@@ -248,6 +251,7 @@ void si4063_init(void)
 	int ret = si4063_cmd(SI4063_CMD_POWER_UP, power_up_args, sizeof(power_up_args), NULL, 0);
 	if (ret < 0) {
 		LOG_ERR("Si4063: POWER_UP failed (%d)", ret);
+		leds_report_boot_error();
 		return;
 	}
 	LOG_INF("Si4063: POWER_UP complete (TCXO %u Hz)", (unsigned int)SI4063_TCXO_HZ);
@@ -258,6 +262,7 @@ void si4063_init(void)
 
 	if (ret < 0) {
 		LOG_ERR("Si4063: PART_INFO failed (%d)", ret);
+		leds_report_boot_error();
 		return;
 	}
 	static char hex[17];
@@ -270,6 +275,7 @@ void si4063_init(void)
 	ret = si4063_cmd(SI4063_CMD_FUNC_INFO, NULL, 0, func_info, sizeof(func_info));
 	if (ret < 0) {
 		LOG_ERR("Si4063: FUNC_INFO failed (%d)", ret);
+		leds_report_boot_error();
 		return;
 	}
 	si4063_hex(func_info, sizeof(func_info), hex, sizeof(hex));
@@ -287,6 +293,7 @@ void si4063_init(void)
 	ret = si4063_cmd(SI4063_CMD_SET_PROPERTY, set_prop_args, sizeof(set_prop_args), NULL, 0);
 	if (ret < 0) {
 		LOG_ERR("Si4063: GLOBAL_CLK_CFG SET_PROPERTY failed (%d)", ret);
+		leds_report_boot_error();
 		return;
 	}
 	LOG_INF("Si4063: GLOBAL_CLK_CFG set (DIV_CLK enabled, expect 12.8MHz on PD0)");
@@ -306,6 +313,7 @@ void si4063_init(void)
 			 NULL, 0);
 	if (ret < 0) {
 		LOG_ERR("Si4063: GPIO_PIN_CFG failed (%d)", ret);
+		leds_report_boot_error();
 		return;
 	}
 	LOG_INF("Si4063: GPIO_PIN_CFG set (GPIO2 routed to DIV_CLK output)");

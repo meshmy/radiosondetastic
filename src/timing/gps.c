@@ -16,6 +16,7 @@
 
 #include "gps.h"
 #include "gpsdo.h"
+#include "../drivers/leds.h"
 #include "../link/aprs.h"
 #include "../console_cmd.h"
 
@@ -447,6 +448,7 @@ static void tim4_pps_capture_init(void)
 	rc = pinctrl_apply_state(tim4_pcfg, PINCTRL_STATE_DEFAULT);
 	if (rc != 0) {
 		LOG_ERR("GPS PPS: TIM4_CH3 pinctrl apply failed (%d)", rc);
+		leds_report_boot_error();
 		return;
 	}
 
@@ -643,6 +645,7 @@ void gps_init(void)
 
 	if (!uart_ready) {
 		LOG_ERR("GPS UART (usart2) not ready");
+		leds_report_boot_error();
 	}
 
 	if (GPS_SOFT_RESET_ONLY) {
@@ -656,6 +659,7 @@ void gps_init(void)
 	} else {
 		if (!gpio_is_ready_dt(&gps_reset)) {
 			LOG_ERR("GPS reset: GPIO not ready");
+			leds_report_boot_error();
 		} else {
 			gpio_pin_configure_dt(&gps_reset, GPIO_OUTPUT_ACTIVE);
 			LOG_DBG("GPS reset asserted");

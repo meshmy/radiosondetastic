@@ -10,6 +10,7 @@
 
 #include "afsk.h"
 #include "../drivers/si4063.h"
+#include "../drivers/leds.h"
 #include "../codeplug.h"
 #include "../console_cmd.h"
 #include "../timing/gpsdo.h"
@@ -165,11 +166,13 @@ bool afsk_transmit(const uint8_t *bits, size_t bit_count)
 	if (afsk_running) {
 		afsk_transmit_log_prefix();
 		LOG_WRN("afsk: busy, not starting AX.25 TX");
+		leds_flash(LED_ERROR);
 		return false;
 	}
 	if (bits == NULL || bit_count == 0) {
 		afsk_transmit_log_prefix();
 		LOG_WRN("afsk: empty bitstream, not starting AX.25 TX");
+		leds_flash(LED_ERROR);
 		return false;
 	}
 
@@ -179,6 +182,7 @@ bool afsk_transmit(const uint8_t *bits, size_t bit_count)
 	if (ret < 0) {
 		afsk_transmit_log_prefix();
 		LOG_WRN("afsk: si4063 tx configuration failed (%d), not starting", ret);
+		leds_flash(LED_ERROR);
 		return false;
 	}
 
@@ -194,11 +198,13 @@ bool afsk_transmit(const uint8_t *bits, size_t bit_count)
 		afsk_transmit_log_prefix();
 		LOG_WRN("afsk: Si4063 TX-state command failed (%d), stopping", ret);
 		afsk_hw_stop();
+		leds_flash(LED_ERROR);
 		return false;
 	}
 
 	afsk_transmit_log_prefix();
 	LOG_INF("afsk: AX.25 TX started, %u bits at 1200 baud (~%u ms)", (unsigned int)bit_count,
 		(unsigned int)(bit_count * 1000U / 1200U));
+	leds_flash(LED_OK);
 	return true;
 }

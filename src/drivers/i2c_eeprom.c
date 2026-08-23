@@ -9,6 +9,7 @@
 #include <zephyr/logging/log.h>
 
 #include "i2c_eeprom.h"
+#include "leds.h"
 
 LOG_MODULE_REGISTER(i2c_eeprom);
 
@@ -194,6 +195,7 @@ void i2c_eeprom_init(void)
 {
 	if (!device_is_ready(i2c_dev)) {
 		LOG_ERR("I2C1 not ready");
+		leds_report_boot_error();
 		return;
 	}
 
