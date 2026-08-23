@@ -44,33 +44,35 @@
 		// Keep EXTI free for GPS 1PPS
 		polling-mode;
 
-		button0: button_0 {
+		power_button: button_power {
 			gpios = <&gpioc 8 (GPIO_ACTIVE_HIGH | GPIO_PULL_DOWN)>;
 			zephyr,code = <INPUT_KEY_0>;
-			label = "User button";
+			label = "Power button";
 		};
 	};
 
-	// regulator_disable() from the long-press handler in main.c releases this to let the
-	// BMS cut power; modeled as a regulator so regulator-boot-on asserts it during SYS_INIT
+	// regulator_disable() from the long-press handler in power.c releases this to let the
+	// BMS cut power; power.c's power_wait_for_latch() explicitly regulator_enable()s this
+	// after staying awake for POWER_OFF_DELAY_MS, no regulator-boot-on -- see that function
 	power_hold: power-hold {
 		compatible = "regulator-fixed";
 		regulator-name = "power-hold";
 		enable-gpios = <&gpioc 0 GPIO_ACTIVE_HIGH>;
-		regulator-boot-on;
 	};
 
-	// Watches button0 for a long hold and emits a synthetic INPUT_KEY_POWER event; main.c's
-	// handler calls regulator_disable() on power_hold when it fires
+	// Watches power_button for a long hold and emits a synthetic INPUT_KEY_POWER event; power.c's
+	// handler calls regulator_disable() on power_hold when it fires. Its delay is also reused
+	// (as a plain timeout, not a button poll) by power_wait_for_latch() before this device's
+	// events are heeded.
 	longpress: longpress {
 		compatible = "zephyr,input-longpress";
 		input = <&buttons>;
 		input-codes = <INPUT_KEY_0>;
 		long-codes = <INPUT_KEY_POWER>;
-		long-delay-ms = <3000>;
+		long-delay-ms = <2000>;
 	};
 
-	// Independent long-press watcher on the same button0, its own (longer) threshold and
+	// Independent long-press watcher on the same power_button, its own (longer) threshold and
 	// sentinel code (INPUT_KEY_F13, never a literal keypress) -- see `longpress` above
 	dfu_longpress: dfu-longpress {
 		compatible = "zephyr,input-longpress";
@@ -84,7 +86,6 @@
 		led-error = &error_led;
 		led-ok = &ok_led;
 		led-on = &on_led;
-		sw0 = &button0;
 	};
 
 	zephyr,user {

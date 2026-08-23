@@ -17,12 +17,13 @@
 #include "console_cmd.h"
 
 /* Bring-up plan §4: orchestrates subsystem init only -- each peripheral lives in its own
- * src/ *.c file. Nothing here blocks; init hands off to timers/interrupts/workqueue and returns. */
+ * src/ *.c file. power_wait_for_latch() blocks briefly; everything else hands off and returns. */
 LOG_MODULE_REGISTER(app);
 
 int main(void)
 {
 	leds_init();
+	power_wait_for_latch();
 	power_init();
 	adc_init();
 	i2c_eeprom_init();
