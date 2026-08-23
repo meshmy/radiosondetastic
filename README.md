@@ -1,5 +1,7 @@
 # Radiosondetastic
 
+[![CI](https://github.com/meshmy/radiosondetastic/actions/workflows/ci.yml/badge.svg)](https://github.com/meshmy/radiosondetastic/actions/workflows/ci.yml)
+
 > [!NOTE]
 > Need a better name&hellip;
 
