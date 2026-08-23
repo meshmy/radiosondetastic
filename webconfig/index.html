@@ -1247,10 +1247,20 @@
             const bytes = pendingFlashBytes;
             pendingFlashBytes = null;
             flashFileInput.value = "";
+            // Unlike this confirm dialog, flashFirmware() itself runs with the toolbar
+            // still interactive -- it isn't behind a modal for its whole duration the way
+            // the unlock wizard is. Block Unlock for the duration so it can't open a second
+            // session on the same port mid-flash. The other direction doesn't need the same
+            // guard: Unlock's own dialog is modal, so btn-flash is unreachable for as long
+            // as that dialog is open.
+            const unlockBtn = document.getElementById("btn-unlock");
+            unlockBtn.disabled = true;
             try {
               await flashFirmware(bytes);
             } catch (e) {
               showMessage("Flash failed: " + e.message, "error");
+            } finally {
+              unlockBtn.disabled = false;
             }
           });
 
