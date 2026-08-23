@@ -11,7 +11,7 @@ Firmware for the [GRAW DFM-17 radiosonde](https://www.graw.de/products/radiosond
 
 - Peripheral support
   - LEDs: error, ok, on (boot health, CLI/TX feedback, power status)
-  - Button: Hold >3s for shutdown, hold >10s for reboot-to-bootloader
+  - Button: Hold >2s to power on/off (see [Button](#button)), hold >10s for reboot-to-bootloader
   - Power: Latch, battery voltage, battery current
   - GNSS (U-Blox MAX-M8C-0-10)
   - Radio (Silicon Labs Si4063)
@@ -21,14 +21,14 @@ Firmware for the [GRAW DFM-17 radiosonde](https://www.graw.de/products/radiosond
   - Serial console
   - Codeplug
     - Saved in EEPROM
-    - Configurable from console or the [web configurator](#web-configurator)
+    - Configurable from console or the [web configurator](#web-configuration)
   - GPS disciplined oscillator
     - Thermal compensation with 3-parameter fixed-point quadratic model, automatically saved to codeplug
   - AFSK &rarr; AX.25 &rarr; APRS (1200 baud)
     - Callsign, SSID & symbol
     - Location
     - Telemetry (internal sensors only, no sensor stalk support)
-- [Web configurator](#web-configurator): browser-based (Web Serial) alternative to the console for reading/writing the codeplug, plus reboot and bootloader-mode controls
+- [Web configurator](#web-configuration): browser-based (Web Serial) alternative to the console for reading/writing the codeplug, plus reboot and bootloader-mode controls
 
 Sensor stalk support is incomplete - the GPIO are wired up, some test functions are in the codebase and console, but the functionality has not been reverse-engineered.
 
@@ -52,19 +52,37 @@ Sensor stalk support is incomplete - the GPIO are wired up, some test functions 
 1. Connect the custom GRAW DFM-17 Custom Mini-USB Cable
 2. Upload in PlatformIO (CLI: `pio run -t upload`)
 
-## Configuring
+## User Guide
+
+### Button
+
+Controls power and reaches the ROM bootloader, without opening the enclosure or shorting BOOT0.
+
+#### Power On
+
+Hold the button (>2s) until the amber ON LED goes from slow blinking to steadily lit.
+
+#### Power Off
+
+Hold the button (2-10s) until the amber ON LED starts blinking slowly, then release.
+
+#### Enter DFU
+
+Hold the button (>10s) until the amber ON LED blinks rapidly, then release. Board reboots into bootloader (upload new firmware or power cycle to exit).
+
+### Web Configuration
+
+A browser-based alternative to the [manual](#serial-console-configuration) `cfg` commands: [meshmy.github.io/radiosondetastic](https://meshmy.github.io/radiosondetastic/) reads and writes the codeplug over [Web Serial](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API), and can reboot the radiosonde or put it in bootloader mode. Requires a Chromium-based browser (Chrome, Edge) and the [custom Mini-USB cable](#graw-dfm-17-custom-mini-usb-cable).
+
+Source: [`webconfig/`](webconfig/).
+
+### Serial Console Configuration
 
 1. Connect the custom GRAW DFM-17 Custom Mini-USB Cable
 2. Connect to the serial port with a terminal emulator e.g. [Tera Term](https://teratermproject.github.io/index-en.html) on Windows
 3. `cfg list` (type commands in followed by `Enter`)
 4. `cfg set <key> <value>`
 5. `cfg save`
-
-## Web Configurator
-
-A browser-based alternative to the [manual](#configuring) `cfg` commands: [meshmy.github.io/radiosondetastic](https://meshmy.github.io/radiosondetastic/) reads and writes the codeplug over [Web Serial](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API), and can reboot the radiosonde or put it in bootloader mode. Requires a Chromium-based browser (Chrome, Edge) and the [custom Mini-USB cable](#graw-dfm-17-custom-mini-usb-cable).
-
-Source: [`webconfig/`](webconfig/).
 
 ## Bootloader Mode
 
