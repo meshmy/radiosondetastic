@@ -580,20 +580,12 @@
         });
       }
 
-      // "dfu" never returns from its handler (bootloader_enter_dfu() is noreturn), so it never prints
-      // an OK/ERR terminator -- sendCommand() would hang waiting for one. Write raw and tear the
-      // connection down immediately instead, matching tools/flash_pre_dfu.py's own behavior.
-      async function sendDfuAndDisconnect() {
-        await writer.write(new TextEncoder().encode("dfu\r"));
-        await disconnectPort();
-      }
-
-      // Same story as "dfu": cmd_reset() calls sys_reboot(), which is FUNC_NORETURN (Zephyr's
-      // zephyr/sys/reboot.h) -- it never returns, so no OK/ERR ever arrives either. AGENTS.md
+      // cmd_reset() calls sys_reboot(), which is FUNC_NORETURN (Zephyr's zephyr/sys/reboot.h) --
+      // it never returns, so no OK/ERR terminator ever arrives and sendCommand() would hang
+      // waiting for one. Write raw and tear the connection down immediately instead. AGENTS.md
       // notes the console connection *can* stay open across a reset (the boot log just reprints
       // on it), but disconnecting here anyway forces a clean reconnect afterward -- simpler than
-      // reasoning about in-flight UART state across a hardware reset, and it puts "reboot" and
-      // "dfu" through the same fresh-state-on-reconnect flow.
+      // reasoning about in-flight UART state across a hardware reset.
       async function sendResetAndDisconnect() {
         await writer.write(new TextEncoder().encode("reset\r"));
         await disconnectPort();
@@ -670,11 +662,11 @@
         return present;
       }
 
-      // Sends "dfu" over the console when there's no live console connection to reuse
-      // (the "already connected" path reuses sendDfuAndDisconnect() instead -- see
-      // flashFirmware()). Mirrors tools/flash_pre_dfu.py::enter_dfu(): assert DTR/RTS
-      // before writing (AGENTS.md's "Scripted console access needs DTR/RTS asserted
-      // explicitly"), then wait out the mandated disconnect margin.
+      // Sends "dfu" over the console -- always from a closed port (flashFirmware()
+      // disconnects any live console session before probing, so there's nothing to reuse).
+      // Mirrors tools/flash_pre_dfu.py::enter_dfu(): assert DTR/RTS before writing
+      // (AGENTS.md's "Scripted console access needs DTR/RTS asserted explicitly"), then
+      // wait out the mandated disconnect margin.
       async function triggerDfuFresh(serialPort) {
         showMessage(
           "Not in bootloader — sending dfu over the console…",
@@ -750,31 +742,16 @@
 
       // Orchestrates the same probe -> trigger DFU -> flash procedure as
       // tools/flash_pre_dfu.py / AGENTS.md's "Entering DFU programmatically", adapted to
-      // the browser. Safe to call again after a failure: it re-probes first, so it won't
-      // re-send "dfu" if the radio is still sitting in the bootloader from the failed
-      // attempt.
+      // the browser. Always probes for a live bootloader before deciding whether "dfu" needs
+      // sending -- even with a console connection open moments ago, that's a snapshot of past
+      // state, not proof of what the radio is doing right now, and probeBootloader() is cheap.
+      // Safe to call again after a failure: probing first means it won't re-send "dfu" if the
+      // radio is still sitting in the bootloader from a failed attempt.
       async function flashFirmware(bytes) {
-        const connectBtn = document.getElementById("btn-connect");
-        if (port && connectBtn.classList.contains("connected")) {
-          // The console just answered us, so the radio can't already be in the
-          // bootloader. Capture the SerialPort object before sendDfuAndDisconnect()
-          // (via disconnectPort()) nulls the module-level `port` binding -- the same
-          // object can be reopened below without a new permission prompt.
-          const serialPort = port;
-          showMessage("Entering bootloader…", "info");
-          await sendDfuAndDisconnect();
-          await sleep(DFU_DISCONNECT_WAIT_MS);
-          await flashViaBootloader(serialPort, bytes);
-          return;
-        }
-
-        if (port && connectBtn.classList.contains("connecting")) {
-          // setStatus()'s "connecting" state means the port is open but
-          // refreshInfoAndForm() hasn't confirmed real firmware is on the other end --
-          // the console-reuse assumption above doesn't hold yet. Cancel the in-flight
-          // connect attempt so the port closes and is free for the probe path below to
-          // reopen (probeBootloader()'s serialPort.open() throws InvalidStateError on an
-          // already-open port).
+        if (port) {
+          // Whatever state the console connection is in ("connected" or still
+          // "connecting"), it has to give up the port before probeBootloader() can open it
+          // -- Web Serial only allows one open() at a time.
           await disconnectPort();
         }
 
@@ -1376,9 +1353,9 @@
           btnUnlockCancel2.disabled = true;
           unlockProgress.textContent = "";
           try {
-            // Factory-locked firmware has no console to reuse (unlike flashFirmware()'s
-            // sendDfuAndDisconnect() path) -- any live console connection just needs to
-            // get out of the way of the raw bootloader session below.
+            // Factory-locked firmware has no console at all -- any live console
+            // connection here just needs to get out of the way of the raw bootloader
+            // session below.
             if (port) await disconnectPort();
             const serialPort = await getOrRequestPort();
             await unlockRadio(serialPort, (msg) => {
