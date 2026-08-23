@@ -18,27 +18,29 @@
         gap: 1rem;
         justify-content: space-between;
       }
-      #status-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.5em;
+      #sonde-info {
         font-size: 0.95em;
-      }
-      #status-pill .dot {
-        width: 0.6em;
-        height: 0.6em;
-        border-radius: 50%;
-        background: #888;
-        display: inline-block;
-      }
-      #status-pill.connected .dot {
-        background: #2e7d32;
-      }
-      #status-pill.connecting .dot {
-        background: #f9ab00;
-      }
-      #status-pill .detail {
         color: var(--pico-muted-color, #666);
+      }
+      /* Traffic-light connection state, moved onto the Connect button itself (was a
+         separate dot next to the subheading) -- default/grey/amber/green mirror the
+         old dot colors */
+      #btn-connect {
+        background: #6b7280;
+        border-color: #6b7280;
+        color: #fff;
+      }
+      #btn-connect.connecting {
+        background: #d97706;
+        border-color: #d97706;
+      }
+      #btn-connect.connected {
+        background: #16a34a;
+        border-color: #16a34a;
+      }
+      #btn-connect:hover,
+      #btn-connect:focus {
+        filter: brightness(0.92);
       }
       #toolbar {
         position: sticky;
@@ -204,9 +206,7 @@
     <header>
       <hgroup>
         <h1>Radiosondetastic Configuration Tool</h1>
-        <p id="status-pill">
-          <span class="dot"></span><span class="label">Not connected</span>
-        </p>
+        <p id="sonde-info"></p>
       </hgroup>
     </header>
 
@@ -557,9 +557,7 @@
       const BOOTLOADER_BAUD = 115200; // boards/dfm17.json "upload".speed -- ROM bootloader autobauds off the sync byte, then locks to it
       const DFU_DISCONNECT_WAIT_MS = 7000; // 5s firmware warning + 2s margin, matches tools/flash_pre_dfu.py's DFU_WAIT_S / AGENTS.md
 
-      function sleep(ms) {
-        return new Promise((resolve) => setTimeout(resolve, ms));
-      }
+      const sleep = AN3155.sleep;
 
       // Opens `serialPort` at bootloader framing (8E1) and asks whether a bootloader is
       // already listening, without sending "dfu" first -- same sync-byte probe as
@@ -674,10 +672,8 @@
       // re-send "dfu" if the radio is still sitting in the bootloader from the failed
       // attempt.
       async function flashFirmware(bytes) {
-        if (
-          port &&
-          document.getElementById("status-pill").classList.contains("connected")
-        ) {
+        const connectBtn = document.getElementById("btn-connect");
+        if (port && connectBtn.classList.contains("connected")) {
           // The console just answered us, so the radio can't already be in the
           // bootloader. Capture the SerialPort object before sendDfuAndDisconnect()
           // (via disconnectPort()) nulls the module-level `port` binding -- the same
@@ -688,6 +684,16 @@
           await sleep(DFU_DISCONNECT_WAIT_MS);
           await flashViaBootloader(serialPort, bytes);
           return;
+        }
+
+        if (port && connectBtn.classList.contains("connecting")) {
+          // setStatus()'s "connecting" state means the port is open but
+          // refreshInfoAndForm() hasn't confirmed real firmware is on the other end --
+          // the console-reuse assumption above doesn't hold yet. Cancel the in-flight
+          // connect attempt so the port closes and is free for the probe path below to
+          // reopen (probeBootloader()'s serialPort.open() throws InvalidStateError on an
+          // already-open port).
+          await disconnectPort();
         }
 
         const granted = await navigator.serial.getPorts();
@@ -704,11 +710,6 @@
 
       // --- UI helpers --------------------------------------------------------
 
-      // state: "disconnected" | "connecting" | "connected". "connecting" is the gap between
-      // the port actually opening and refreshInfoAndForm() confirming there's real firmware on
-      // the other end -- without it, a port that opens but doesn't answer (wrong device, no
-      // firmware) sits there reading as fully "Connected" with stale "Not connected" text for
-      // as long as the info command takes to time out.
       // Icon-only button -- swaps both the sprite reference and the title/aria-label
       // that carry its accessible name, since there's no text content to update.
       function setConnectBtnState(iconId, label) {
@@ -718,16 +719,20 @@
         connectBtn.setAttribute("aria-label", label);
       }
 
+      // state: "disconnected" | "connecting" | "connected". "connecting" is the gap between
+      // the port actually opening and refreshInfoAndForm() confirming there's real firmware on
+      // the other end -- without it, a port that opens but doesn't answer (wrong device, no
+      // firmware) sits there reading as fully "Connected" with stale sonde info for as long
+      // as the info command takes to time out. Connection state now lives entirely on
+      // #btn-connect (traffic-light color + icon + title) -- #sonde-info only ever holds
+      // Make/Model/Label/Firmware once refreshInfoAndForm() populates it.
       function setStatus(state) {
-        const pill = document.getElementById("status-pill");
-        const label = pill.querySelector(".label");
         const connectBtn = document.getElementById("btn-connect");
 
-        pill.classList.remove("connected", "connecting");
+        connectBtn.classList.remove("connected", "connecting");
 
         if (state === "connecting") {
-          pill.classList.add("connecting");
-          label.textContent = "Connecting…";
+          connectBtn.classList.add("connecting");
           // Stays clickable, as "Cancel" rather than "Connect" -- if the connect attempt gets
           // stuck (bad port, unresponsive device), the user has an immediate way out instead of
           // waiting on sendCommand()'s 5s per-command timeout. `port` is already set by this
@@ -745,9 +750,9 @@
 
         const connected = state === "connected";
         if (connected) {
-          pill.classList.add("connected");
+          connectBtn.classList.add("connected");
         } else {
-          label.textContent = "Not connected";
+          document.getElementById("sonde-info").textContent = "";
         }
         setConnectBtnState(
           connected ? "icon-eject" : "icon-power-plug",
@@ -911,9 +916,8 @@
           );
           if (m) info[m[1]] = m[2];
         }
-        const pill = document.getElementById("status-pill");
-        pill.querySelector(".label").textContent =
-          "Connected — Make: " +
+        document.getElementById("sonde-info").textContent =
+          "Make: " +
           (info.make || "?") +
           " · Model: " +
           (info.board || "?") +
@@ -1033,7 +1037,7 @@
         document.getElementById("btn-connect").addEventListener("click", () => {
           if (port) {
             const cancelling = !document
-              .getElementById("status-pill")
+              .getElementById("btn-connect")
               .classList.contains("connected");
             connectCancelling = cancelling;
             disconnectPort()
