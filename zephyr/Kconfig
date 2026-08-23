@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+
+mainmenu "Radiosondetastic"
+
+source "Kconfig.zephyr"
+
+config APP_SENSOR_DEBUG
+	bool "Enable sensor front-end debug console command"
+	default n
+	help
+	  Gates sensor.c's "sensor" console command (list/float/excite/park),
+	  used only for the still-open sensor front-end excitation
+	  investigation (docs/SENSOR_FRONTEND_INVESTIGATION.md). Off by
+	  default to save flash; enable locally (CONFIG_APP_SENSOR_DEBUG=y in
+	  a local, uncommitted prj.conf edit) when actively debugging that
+	  hardware.

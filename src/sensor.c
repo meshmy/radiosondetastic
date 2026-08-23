@@ -36,6 +36,16 @@ static const struct gpio_dt_spec sensor_u9_out =
 static const struct gpio_dt_spec sensor_pb15 =
 	GPIO_DT_SPEC_GET(DT_PATH(zephyr_user), sensor_pb15_gpios);
 
+/* All 7 switch-control lines are driven push-pull, not left floating -- these are CMOS
+ * control/address inputs, and an undriven float risks an indeterminate throw. Referenced
+ * unconditionally by sensor_init()'s safety-park loop below, regardless of
+ * CONFIG_APP_SENSOR_DEBUG. */
+static const struct gpio_dt_spec *const sensor_output_pins[] = {
+	&sensor_u2, &sensor_u3, &sensor_u4, &sensor_u5, &sensor_u7, &sensor_u8_a, &sensor_u6_a0,
+};
+
+#if defined(CONFIG_APP_SENSOR_DEBUG)
+
 /* Every element drives exactly one of U2/U3/U4/U5/U7 high, rest low, with u8_a/u6_a0 both 0;
  * u6_a0 held low defensively in case a prior humidity selection left it mid-transition */
 struct sensor_element {
@@ -50,12 +60,6 @@ static const struct gpio_dt_spec *const sensor_select_pins[] = {
 static const struct sensor_element sensor_elements[] = {
 	{"t2", &sensor_u2},   {"20k", &sensor_u3}, {"t1", &sensor_u4},
 	{"332k", &sensor_u5}, {"hum", &sensor_u7},
-};
-
-/* All 7 switch-control lines are driven push-pull, not left floating -- these are CMOS
- * control/address inputs, and an undriven float risks an indeterminate throw */
-static const struct gpio_dt_spec *const sensor_output_pins[] = {
-	&sensor_u2, &sensor_u3, &sensor_u4, &sensor_u5, &sensor_u7, &sensor_u8_a, &sensor_u6_a0,
 };
 
 /* Every independently-driveable switch line, one bit each (bits 0-3 = u2/u3/u4/u5, bit4 = u7,
@@ -214,6 +218,8 @@ static int sensor_cmd(const char *args)
 
 CONSOLE_CMD_REGISTER(sensor, sensor_cmd, "list | float | excite | park");
 
+#endif /* CONFIG_APP_SENSOR_DEBUG */
+
 void sensor_init(void)
 {
 	for (size_t i = 0; i < ARRAY_SIZE(sensor_output_pins); i++) {
@@ -237,6 +243,10 @@ void sensor_init(void)
 		gpio_pin_configure_dt(&sensor_pb15, GPIO_INPUT);
 	}
 
+#if defined(CONFIG_APP_SENSOR_DEBUG)
 	LOG_INF("sensor front-end ready -- 'sensor list' for elements, 'sensor float' to check "
 		"PA12, 'sensor excite' to probe PA12/PB15 recovery, 'sensor park' to deselect");
+#else
+	LOG_DBG("sensor front-end GPIOs parked (CONFIG_APP_SENSOR_DEBUG=n, no console command)");
+#endif
 }

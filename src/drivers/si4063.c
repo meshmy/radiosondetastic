@@ -10,7 +10,6 @@
 #include <zephyr/sys/printk.h>
 
 #include "si4063.h"
-#include "../codeplug.h"
 #include "../console_cmd.h"
 #include "../hex.h"
 
@@ -484,53 +483,6 @@ fail:
 	return ret;
 }
 
-/* Fields, in order: MODEM_MOD_TYPE, MODEM_CLKGEN_BAND, FREQ_CONTROL_INTE,
- * FREQ_CONTROL_FRAC[3], MODEM_FREQ_DEV[3], PA_PWR_LVL */
-#define SI4063_TX_READBACK_LEN 10
-
-/* Reads back every SET_PROPERTY write si4063_configure_tx() made, via GET_PROPERTY -- console-only
- * verification aid (plan §7 step 20). out needs SI4063_TX_READBACK_LEN bytes. */
-int si4063_read_tx_config(uint8_t *out)
-{
-	uint8_t args[3];
-	int ret;
-
-	args[0] = SI4063_PROP_GROUP_MODEM;
-	args[1] = 0x01;
-	args[2] = SI4063_PROP_MODEM_MOD_TYPE;
-	ret = si4063_cmd(SI4063_CMD_GET_PROPERTY, args, sizeof(args), &out[0], 1);
-	if (ret < 0) {
-		return ret;
-	}
-
-	args[2] = SI4063_PROP_MODEM_CLKGEN_BAND;
-	ret = si4063_cmd(SI4063_CMD_GET_PROPERTY, args, sizeof(args), &out[1], 1);
-	if (ret < 0) {
-		return ret;
-	}
-
-	args[0] = SI4063_PROP_GROUP_FREQ_CONTROL;
-	args[1] = 0x04;
-	args[2] = SI4063_PROP_FREQ_CONTROL_INTE;
-	ret = si4063_cmd(SI4063_CMD_GET_PROPERTY, args, sizeof(args), &out[2], 4);
-	if (ret < 0) {
-		return ret;
-	}
-
-	args[0] = SI4063_PROP_GROUP_MODEM;
-	args[1] = 0x03;
-	args[2] = SI4063_PROP_MODEM_FREQ_DEV;
-	ret = si4063_cmd(SI4063_CMD_GET_PROPERTY, args, sizeof(args), &out[6], 3);
-	if (ret < 0) {
-		return ret;
-	}
-
-	args[0] = SI4063_PROP_GROUP_PA;
-	args[1] = 0x01;
-	args[2] = SI4063_PROP_PA_PWR_LVL;
-	return si4063_cmd(SI4063_CMD_GET_PROPERTY, args, sizeof(args), &out[9], 1);
-}
-
 /* Keys the PA into TX (plan §7 step 23) -- must follow si4063_configure_tx(), and GPIO3 should
  * already be toggling before this runs or a brief unmodulated carrier radiates.
  *
@@ -556,47 +508,3 @@ int si4063_enter_ready_state(void)
 
 	return si4063_cmd(SI4063_CMD_CHANGE_STATE, args, sizeof(args), NULL, 0);
 }
-
-// --- console command ("si4063 ...") ------------------------------------
-
-static int cmd_tx(void)
-{
-	const struct codeplug_settings *cfg = codeplug_get();
-	int ret = si4063_configure_tx(cfg->tx_freq_hz, cfg->tx_power);
-
-	if (ret < 0) {
-		LOG_WRN("si4063: tx configuration failed (%d)", ret);
-		return ret;
-	}
-
-	static uint8_t readback[SI4063_TX_READBACK_LEN];
-
-	ret = si4063_read_tx_config(readback);
-	if (ret < 0) {
-		LOG_WRN("si4063: tx readback failed (%d)", ret);
-		return ret;
-	}
-
-	static char hex[2 * SI4063_TX_READBACK_LEN + 1];
-
-	si4063_hex(readback, sizeof(readback), hex, sizeof(hex));
-	LOG_INF("si4063: tx applied freq=%u power=%u", (unsigned int)cfg->tx_freq_hz,
-		(unsigned int)cfg->tx_power);
-	LOG_INF("si4063: readback raw=0x%s "
-		"(mod_type,clkgen_band,freq_inte,freq_frac[3],dev[3],pa_pwr_lvl)",
-		hex);
-	return 0;
-}
-
-static int si4063_tx_cmd(const char *args)
-{
-	args = console_args_trim(args);
-
-	if (args == NULL || *args == '\0' || strcmp(args, "tx") == 0) {
-		return cmd_tx();
-	}
-	LOG_WRN("usage: si4063 tx");
-	return -EINVAL;
-}
-
-CONSOLE_CMD_REGISTER(si4063, si4063_tx_cmd, "tx");

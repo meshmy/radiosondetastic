@@ -573,116 +573,9 @@ static void gps_cmd_reset(int level, uint32_t pulse_ms)
 		name);
 }
 
-/* Independent TIM4-free cross-check via GPIOB->IDR (still valid for an alt-function input pin
- * on STM32F1). Busy-spins since a 100ms pulse at 1Hz needs finer-than-tick sampling. */
-#define GPS_PPSPOLL_MS_DEFAULT 3000
-#define GPS_PPSPOLL_MS_MAX     10000
-
 static inline int pb8_level(void)
 {
 	return (GPIOB->IDR & GPIO_IDR_IDR8) ? 1 : 0;
-}
-
-static void gps_cmd_ppspoll(uint32_t window_ms)
-{
-	uint32_t cycles_per_us = CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC / 1000000;
-	uint32_t start, last_rise = 0, last_edge;
-	unsigned int rises = 0, falls = 0;
-	int prev;
-
-	if (window_ms == 0 || window_ms > GPS_PPSPOLL_MS_MAX) {
-		window_ms = GPS_PPSPOLL_MS_DEFAULT;
-	}
-
-	LOG_INF("ppspoll: sampling PB8 for %ums", (unsigned int)window_ms);
-
-	start = k_cycle_get_32();
-	last_edge = start;
-	prev = pb8_level();
-
-	while ((k_cycle_get_32() - start) / cycles_per_us < window_ms * 1000U) {
-		int now = pb8_level();
-
-		if (now == prev) {
-			continue;
-		}
-
-		uint32_t t = k_cycle_get_32();
-
-		if (now == 1) {
-			rises++;
-			if (last_rise != 0) {
-				LOG_INF("ppspoll: rise #%u, period=%uus", rises,
-					(unsigned int)((t - last_rise) / cycles_per_us));
-			} else {
-				LOG_INF("ppspoll: rise #%u (first)", rises);
-			}
-			last_rise = t;
-		} else {
-			falls++;
-			LOG_INF("ppspoll: fall #%u, high for %uus", falls,
-				(unsigned int)((t - last_edge) / cycles_per_us));
-		}
-		last_edge = t;
-		prev = now;
-	}
-
-	LOG_INF("ppspoll: %u rise(s), %u fall(s) in %ums", rises, falls, (unsigned int)window_ms);
-}
-
-/* UBX-CFG-TP5 force (plan §5 step 10, bring-up only): forces a real ~1Hz PB8 edge pre-fix to
- * exercise the TIM4_CH3 path end-to-end. RAM-only; bytes generated/checksummed by script. */
-static const uint8_t ubx_cfg_tp5_force[] = {
-	0xB5, 0x62, 0x06, 0x31, 0x20, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-	0x40, 0x42, 0x0F, 0x00, 0x40, 0x42, 0x0F, 0x00, 0xA0, 0x86, 0x01, 0x00, 0xA0, 0x86,
-	0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x51, 0x00, 0x00, 0x00, 0x19, 0x8E,
-};
-
-static void gps_cmd_ubx_force_tp5(void)
-{
-	LOG_INF("gps ubxforce: sending UBX-CFG-TP5 (%zu bytes) to force PB8 active "
-		"pre-fix (RAM-only, not saved to NVM)",
-		sizeof(ubx_cfg_tp5_force));
-
-	for (size_t i = 0; i < sizeof(ubx_cfg_tp5_force); i++) {
-		uart_poll_out(gps_uart, ubx_cfg_tp5_force[i]);
-	}
-
-	LOG_INF("gps ubxforce: sent -- check `gps ppspoll` or `gps pps` for a PB8 edge");
-}
-
-/* Neither `gps reset` polarity perturbs NMEA -- ambiguous between "not the reset line" and "never
- * moved" (PC13-15 are backup-domain pins). Reading the pin back after driving it disambiguates. */
-static void gps_cmd_rstpin(void)
-{
-	int hi, lo, up, down;
-
-	gpio_pin_configure_dt(&gps_reset, GPIO_OUTPUT);
-
-	gpio_pin_set_dt(&gps_reset, 1);
-	k_busy_wait(1000);
-	hi = gpio_pin_get_dt(&gps_reset);
-
-	gpio_pin_set_dt(&gps_reset, 0);
-	k_busy_wait(1000);
-	lo = gpio_pin_get_dt(&gps_reset);
-
-	LOG_INF("rstpin: driven high reads %d, driven low reads %d -- %s", hi, lo,
-		(hi == 1 && lo == 0) ? "PC14 drives correctly"
-				     : "PC14 is NOT following its output register");
-
-	gpio_pin_configure_dt(&gps_reset, GPIO_INPUT | GPIO_PULL_UP);
-	k_busy_wait(1000);
-	up = gpio_pin_get_dt(&gps_reset);
-	gpio_pin_configure_dt(&gps_reset, GPIO_INPUT | GPIO_PULL_DOWN);
-	k_busy_wait(1000);
-	down = gpio_pin_get_dt(&gps_reset);
-
-	LOG_INF("rstpin: released, pull-up reads %d, pull-down reads %d -- %s", up, down,
-		(up == down) ? "something else drives this net" : "floating (nothing drives it)");
-
-	// leave it where gps_init() leaves it: driven, inactive
-	gpio_pin_configure_dt(&gps_reset, GPIO_OUTPUT_INACTIVE);
 }
 
 static void gps_cmd_pps(void)
@@ -719,10 +612,6 @@ static int gps_cmd(const char *args)
 			(unsigned int)nmea_line_count, nmea_echo ? "on" : "off",
 			pps_echo ? "on" : "off");
 		gps_cmd_pps();
-	} else if (strcmp(sub, "ppspoll") == 0) {
-		gps_cmd_ppspoll(arg1 ? (uint32_t)strtoul(arg1, NULL, 10) : 0);
-	} else if (strcmp(sub, "rstpin") == 0) {
-		gps_cmd_rstpin();
 	} else if (strcmp(sub, "pps") == 0) {
 		gps_cmd_pps();
 	} else if (strcmp(sub, "nmea") == 0) {
@@ -735,24 +624,22 @@ static int gps_cmd(const char *args)
 		gps_cmd_reset(1, arg1 ? (uint32_t)strtoul(arg1, NULL, 10) : 0);
 	} else if (strcmp(sub, "nreset") == 0) {
 		gps_cmd_reset(0, arg1 ? (uint32_t)strtoul(arg1, NULL, 10) : 0);
-	} else if (strcmp(sub, "ubxforce") == 0) {
-		gps_cmd_ubx_force_tp5();
 	} else {
-		LOG_WRN("usage: gps stat | pps | ppspoll [ms] | rstpin | nmea on|off | "
-			"ppsecho on|off | reset [ms] | nreset [ms] | ubxforce");
+		LOG_WRN("usage: gps stat | pps | nmea on|off | ppsecho on|off | reset [ms] | "
+			"nreset [ms]");
 		return -EINVAL;
 	}
 	return 0;
 }
 
 CONSOLE_CMD_REGISTER(gps, gps_cmd,
-		     "stat | pps | ppspoll [ms] | rstpin | nmea on|off | ppsecho on|off | "
-		     "reset [ms] | nreset [ms] | ubxforce");
+		     "stat | pps | nmea on|off | ppsecho on|off | reset [ms] | nreset [ms]");
 
 void gps_init(void)
 {
-	/* Set here because GRAW confirmed PC14->RESET_N is DNP on production units (`gps rstpin`
-	 * confirms it); PC14 stays undriven, gps_ubx_soft_reset() is used instead */
+	/* Set here because GRAW confirmed PC14->RESET_N is DNP on production units (confirmed via
+	 * a since-removed `gps rstpin` bring-up diagnostic); PC14 stays undriven,
+	 * gps_ubx_soft_reset() is used instead */
 	bool uart_ready = device_is_ready(gps_uart);
 
 	if (!uart_ready) {
