@@ -633,11 +633,10 @@
           : await navigator.serial.requestPort();
       }
 
-      // Opens `serialPort` at bootloader framing (8E1) and asks whether a bootloader is
-      // already listening, without sending "dfu" first -- same sync-byte probe as
-      // tools/flash_pre_dfu.py::bootloader_present(), for the case where the radio is
-      // still in the bootloader from a previous flash attempt.
-      async function probeBootloader(serialPort) {
+      // Opens `serialPort` at bootloader framing (8E1) and wraps it in an AN3155 client --
+      // shared by every function below that talks to the bootloader, so the framing options
+      // and the client construction can't drift between call sites.
+      async function openBootloaderSession(serialPort) {
         await serialPort.open({
           baudRate: BOOTLOADER_BAUD,
           dataBits: 8,
@@ -646,9 +645,13 @@
         });
         const reader = serialPort.readable.getReader();
         const writer = serialPort.writable.getWriter();
-        const client = new AN3155.Client(reader, writer);
-        await client.flushInput();
-        const present = await client.probe(400);
+        return { reader, writer, client: new AN3155.Client(reader, writer) };
+      }
+
+      // Tears down a session opened by openBootloaderSession(). Each step is independently
+      // best-effort (matches the original inline teardown this replaces) since a failure
+      // partway through (e.g. the port already gone) shouldn't stop the rest from running.
+      async function closeBootloaderSession(serialPort, reader, writer) {
         try {
           await reader.cancel();
         } catch (e) {}
@@ -658,7 +661,20 @@
         try {
           await writer.close();
         } catch (e) {}
-        await serialPort.close();
+        try {
+          await serialPort.close();
+        } catch (e) {}
+      }
+
+      // Asks whether a bootloader is already listening, without sending "dfu" first -- same
+      // sync-byte probe as tools/flash_pre_dfu.py::bootloader_present(), for the case where
+      // the radio is still in the bootloader from a previous flash attempt.
+      async function probeBootloader(serialPort) {
+        const { reader, writer, client } =
+          await openBootloaderSession(serialPort);
+        await client.flushInput();
+        const present = await client.probe(400);
+        await closeBootloaderSession(serialPort, reader, writer);
         return present;
       }
 
@@ -691,15 +707,8 @@
       // Syncs with the bootloader, erases, writes `bytes`, and jumps to the new
       // firmware. `serialPort` must not be open yet.
       async function flashViaBootloader(serialPort, bytes) {
-        await serialPort.open({
-          baudRate: BOOTLOADER_BAUD,
-          dataBits: 8,
-          parity: "even",
-          stopBits: 1,
-        });
-        const reader = serialPort.readable.getReader();
-        const writer = serialPort.writable.getWriter();
-        const client = new AN3155.Client(reader, writer);
+        const { reader, writer, client } =
+          await openBootloaderSession(serialPort);
         try {
           await client.flushInput();
           showMessage("Syncing with bootloader…", "info");
@@ -725,18 +734,7 @@
             "success",
           );
         } finally {
-          try {
-            await reader.cancel();
-          } catch (e) {}
-          try {
-            reader.releaseLock();
-          } catch (e) {}
-          try {
-            await writer.close();
-          } catch (e) {}
-          try {
-            await serialPort.close();
-          } catch (e) {}
+          await closeBootloaderSession(serialPort, reader, writer);
         }
       }
 
@@ -773,16 +771,9 @@
       // command's own ACKs were accepted. `onProgress` reports each phase for the wizard's
       // progress line.
       async function unlockRadio(serialPort, onProgress) {
-        await serialPort.open({
-          baudRate: BOOTLOADER_BAUD,
-          dataBits: 8,
-          parity: "even",
-          stopBits: 1,
-        });
-        let reader = serialPort.readable.getReader();
-        let writer = serialPort.writable.getWriter();
+        let { reader, writer, client } =
+          await openBootloaderSession(serialPort);
         try {
-          const client = new AN3155.Client(reader, writer);
           await client.flushInput();
           onProgress("Syncing with bootloader…");
           await client.sync(5, 500);
@@ -790,46 +781,16 @@
           onProgress("Removing readout protection…");
           await client.readoutUnprotect();
         } finally {
-          try {
-            await reader.cancel();
-          } catch (e) {}
-          try {
-            reader.releaseLock();
-          } catch (e) {}
-          try {
-            await writer.close();
-          } catch (e) {}
-          try {
-            await serialPort.close();
-          } catch (e) {}
+          await closeBootloaderSession(serialPort, reader, writer);
         }
 
         onProgress("Waiting for the radio to come back up…");
-        await serialPort.open({
-          baudRate: BOOTLOADER_BAUD,
-          dataBits: 8,
-          parity: "even",
-          stopBits: 1,
-        });
-        reader = serialPort.readable.getReader();
-        writer = serialPort.writable.getWriter();
+        ({ reader, writer, client } = await openBootloaderSession(serialPort));
         try {
-          const client = new AN3155.Client(reader, writer);
           await client.flushInput();
           await client.sync(8, 500); // longer than the flash flow's -- give the reset+reboot room
         } finally {
-          try {
-            await reader.cancel();
-          } catch (e) {}
-          try {
-            reader.releaseLock();
-          } catch (e) {}
-          try {
-            await writer.close();
-          } catch (e) {}
-          try {
-            await serialPort.close();
-          } catch (e) {}
+          await closeBootloaderSession(serialPort, reader, writer);
         }
       }
 
