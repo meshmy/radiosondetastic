@@ -10,7 +10,7 @@ Firmware for the [GRAW DFM-17 radiosonde](https://www.graw.de/products/radiosond
 ## Features
 
 - Peripheral support
-  - LEDs: Red, green, amber
+  - LEDs: error, ok, on (boot health, CLI/TX feedback, power status)
   - Button: Hold >3s for shutdown, hold >10s for reboot-to-bootloader
   - Power: Latch, battery voltage, battery current
   - GNSS (U-Blox MAX-M8C-0-10)

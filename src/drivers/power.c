@@ -26,8 +26,6 @@ static bool power_off_armed;
  * still held */
 static bool dfu_armed;
 
-/* Button test (plan §4 step 2): press-and-hold gives LED feedback (green->amber->red as
- * thresholds arm) so PC8 wiring/polarity is confirmable by sight without a console */
 static void button_callback(struct input_event *evt, void *user_data)
 {
 	ARG_UNUSED(user_data);
@@ -39,16 +37,13 @@ static void button_callback(struct input_event *evt, void *user_data)
 	LOG_DBG("button: %s", evt->value ? "pressed" : "released");
 
 	if (evt->value) {
-		leds_set(LED_GREEN, true);
-	} else {
-		leds_set(LED_GREEN, false);
-		leds_set(LED_AMBER, false);
-		leds_set(LED_RED, false);
-	}
-
-	if (evt->value) {
 		return;
 	}
+
+	/* Covers both "released before any threshold armed" and the armed paths below, where
+	 * LED state becomes moot almost immediately after (DFU jump or regulator release) */
+	leds_blink_stop(LED_ON);
+	leds_set(LED_ON, true);
 
 	if (dfu_armed) {
 		LOG_INF("button released with DFU armed -- entering bootloader");
@@ -87,13 +82,12 @@ static void longpress_callback(struct input_event *evt, void *user_data)
 
 	LOG_INF("long-press threshold reached -- power-off armed, release button to power off");
 	power_off_armed = true;
-	leds_set(LED_GREEN, false);
-	leds_set(LED_AMBER, true);
+	leds_blink_start(LED_ON, 500);
 }
 INPUT_CALLBACK_DEFINE(longpress_dev, longpress_callback, NULL);
 
 /* Independent long-press watcher (dfu_longpress); only arms the jump here -- button_callback
- * does bootloader_enter_dfu() on release so the user sees the red LED first */
+ * does bootloader_enter_dfu() on release so the user sees the rapid-blink ON LED first */
 static void dfu_longpress_callback(struct input_event *evt, void *user_data)
 {
 	ARG_UNUSED(user_data);
@@ -104,8 +98,7 @@ static void dfu_longpress_callback(struct input_event *evt, void *user_data)
 
 	LOG_INF("long-press DFU threshold reached -- release button to enter bootloader");
 	dfu_armed = true;
-	leds_set(LED_AMBER, false);
-	leds_set(LED_RED, true);
+	leds_blink_set_period(LED_ON, 100);
 }
 INPUT_CALLBACK_DEFINE(dfu_longpress_dev, dfu_longpress_callback, NULL);
 
@@ -118,25 +111,28 @@ void power_init(void)
 {
 	if (!device_is_ready(power_hold_dev)) {
 		LOG_ERR("power_hold: regulator not ready");
+		leds_report_boot_error();
 		return;
 	}
 	LOG_INF("power_hold: %s", regulator_is_enabled(power_hold_dev) ? "held" : "released");
 
 	if (!device_is_ready(longpress_dev)) {
 		LOG_ERR("longpress: input device not ready");
+		leds_report_boot_error();
 		return;
 	}
 	LOG_DBG("longpress: ready, %u ms threshold", POWER_OFF_DELAY_MS);
 
 	if (!device_is_ready(dfu_longpress_dev)) {
 		LOG_ERR("dfu longpress: input device not ready");
+		leds_report_boot_error();
 		return;
 	}
 	LOG_DBG("dfu longpress: ready, %u ms threshold", DFU_DELAY_MS);
 
 	/* Printed last so it only appears once every device it describes is
 	 * known good. Both actions happen on release, not at the threshold. */
-	LOG_INF("button: green while held, amber past %u ms (release to power off), "
-		"red past %u ms (release to enter DFU)",
+	LOG_INF("button: no LED change below %u ms, ON LED blinks slowly past that "
+		"(release to power off), blinks rapidly past %u ms (release to enter DFU)",
 		POWER_OFF_DELAY_MS, DFU_DELAY_MS);
 }

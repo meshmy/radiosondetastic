@@ -20,19 +20,19 @@
 	leds {
 		compatible = "gpio-leds";
 
-		red_led: led_red {
+		error_led: led_error {
 			gpios = <&gpiob 12 GPIO_ACTIVE_HIGH>;
-			label = "Red LED";
+			label = "red:error";
 		};
 
-		green_led: led_green {
+		ok_led: led_ok {
 			gpios = <&gpioc 6 GPIO_ACTIVE_HIGH>;
-			label = "Green LED";
+			label = "green:ok";
 		};
 
-		amber_led: led_amber {
+		on_led: led_on {
 			gpios = <&gpioc 7 GPIO_ACTIVE_HIGH>;
-			label = "Amber LED";
+			label = "amber:on";
 		};
 	};
 
@@ -81,9 +81,9 @@
 	};
 
 	aliases {
-		led-red = &red_led;
-		led-green = &green_led;
-		led-amber = &amber_led;
+		led-error = &error_led;
+		led-ok = &ok_led;
+		led-on = &on_led;
 		sw0 = &button0;
 	};
 

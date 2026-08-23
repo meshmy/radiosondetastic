@@ -13,6 +13,7 @@
 #include "console_cmd.h"
 #include "drivers/bootloader.h"
 #include "drivers/i2c_eeprom.h"
+#include "drivers/leds.h"
 
 LOG_MODULE_REGISTER(console_cmd);
 
@@ -156,6 +157,7 @@ static void console_cmd_work_handler(struct k_work *work)
 	if (matched == NULL) {
 		LOG_WRN("console: unknown command '%s'", item->line);
 		printk("ERR %d\n", -ENOENT);
+		leds_flash(LED_ERROR);
 		return;
 	}
 
@@ -167,8 +169,10 @@ static void console_cmd_work_handler(struct k_work *work)
 
 	if (ret == 0) {
 		printk("OK\n");
+		leds_flash(LED_OK);
 	} else {
 		printk("ERR %d\n", ret);
+		leds_flash(LED_ERROR);
 	}
 }
 
@@ -231,6 +235,7 @@ void console_cmd_init(void)
 {
 	if (!device_is_ready(console_uart)) {
 		LOG_ERR("console UART not ready");
+		leds_report_boot_error();
 		return;
 	}
 

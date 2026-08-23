@@ -13,6 +13,7 @@
 
 #include "codeplug.h"
 #include "drivers/i2c_eeprom.h"
+#include "drivers/leds.h"
 #include "console_cmd.h"
 
 LOG_MODULE_REGISTER(codeplug);
@@ -234,6 +235,7 @@ void codeplug_init(void)
 
 		if (rc != 0) {
 			LOG_ERR("failed to read slot %u (%d)", (unsigned int)slot, rc);
+			leds_report_boot_error();
 			continue;
 		}
 

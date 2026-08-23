@@ -10,6 +10,7 @@
 #include <zephyr/sys/time_units.h>
 
 #include "drivers/adc.h"
+#include "drivers/leds.h"
 #include "sensor.h"
 #include "console_cmd.h"
 
@@ -224,6 +225,7 @@ void sensor_init(void)
 		if (!gpio_is_ready_dt(sensor_output_pins[i])) {
 			LOG_ERR("GPIO not ready (port=%s pin=%d)",
 				sensor_output_pins[i]->port->name, sensor_output_pins[i]->pin);
+			leds_report_boot_error();
 			continue;
 		}
 		gpio_pin_configure_dt(sensor_output_pins[i], GPIO_OUTPUT_INACTIVE);
@@ -231,12 +233,14 @@ void sensor_init(void)
 
 	if (!gpio_is_ready_dt(&sensor_u9_out)) {
 		LOG_ERR("comparator output GPIO not ready");
+		leds_report_boot_error();
 	} else {
 		gpio_pin_configure_dt(&sensor_u9_out, GPIO_INPUT);
 	}
 
 	if (!gpio_is_ready_dt(&sensor_pb15)) {
 		LOG_ERR("PB15 GPIO not ready");
+		leds_report_boot_error();
 	} else {
 		gpio_pin_configure_dt(&sensor_pb15, GPIO_INPUT);
 	}
