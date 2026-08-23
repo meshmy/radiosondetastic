@@ -1,8 +1,10 @@
+---
 name: Deploy webconfig to GitHub Pages
 
-# Publishes webconfig/ (the browser codeplug/DFU tool, webconfig/README.md) as the site --
-# needs submodules: true on checkout since its CSS (webconfig/vendor/pico) is a git submodule,
-# not vendored inline (see webconfig/README.md).
+# Publishes webconfig/ (the browser codeplug/DFU tool, webconfig/README.md)
+# as the site -- needs submodules: true on checkout since its CSS
+# (webconfig/vendor/pico) is a git submodule, not vendored inline (see
+# webconfig/README.md).
 
 on:
   push:

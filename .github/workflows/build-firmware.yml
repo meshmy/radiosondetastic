@@ -1,3 +1,4 @@
+---
 name: Build and attach firmware to release
 
 # Builds the dfm17 PlatformIO/Zephyr firmware and attaches the binaries to

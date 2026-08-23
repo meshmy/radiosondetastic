@@ -36,10 +36,8 @@ static const struct gpio_dt_spec sensor_u9_out =
 static const struct gpio_dt_spec sensor_pb15 =
 	GPIO_DT_SPEC_GET(DT_PATH(zephyr_user), sensor_pb15_gpios);
 
-/* All 7 switch-control lines are driven push-pull, not left floating -- these are CMOS
- * control/address inputs, and an undriven float risks an indeterminate throw. Referenced
- * unconditionally by sensor_init()'s safety-park loop below, regardless of
- * CONFIG_APP_SENSOR_DEBUG. */
+/* All 7 switch-control lines are driven push-pull, not floating -- CMOS inputs where a float risks
+ * an indeterminate throw. Used unconditionally by sensor_init()'s safety-park loop. */
 static const struct gpio_dt_spec *const sensor_output_pins[] = {
 	&sensor_u2, &sensor_u3, &sensor_u4, &sensor_u5, &sensor_u7, &sensor_u8_a, &sensor_u6_a0,
 };

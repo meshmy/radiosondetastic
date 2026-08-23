@@ -1,0 +1,9 @@
+---
+extends: default
+
+rules:
+  truthy:
+    # GitHub Actions workflows use an "on:" key -- yamllint's default
+    # truthy check flags YAML 1.1 keys like on/off/yes/no as booleans,
+    # which false-positives on every workflow's trigger key.
+    check-keys: false
