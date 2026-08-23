@@ -18,27 +18,29 @@
         gap: 1rem;
         justify-content: space-between;
       }
-      #status-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.5em;
+      #sonde-info {
         font-size: 0.95em;
-      }
-      #status-pill .dot {
-        width: 0.6em;
-        height: 0.6em;
-        border-radius: 50%;
-        background: #888;
-        display: inline-block;
-      }
-      #status-pill.connected .dot {
-        background: #2e7d32;
-      }
-      #status-pill.connecting .dot {
-        background: #f9ab00;
-      }
-      #status-pill .detail {
         color: var(--pico-muted-color, #666);
+      }
+      /* Traffic-light connection state, moved onto the Connect button itself (was a
+         separate dot next to the subheading) -- default/grey/amber/green mirror the
+         old dot colors */
+      #btn-connect {
+        background: #6b7280;
+        border-color: #6b7280;
+        color: #fff;
+      }
+      #btn-connect.connecting {
+        background: #d97706;
+        border-color: #d97706;
+      }
+      #btn-connect.connected {
+        background: #16a34a;
+        border-color: #16a34a;
+      }
+      #btn-connect:hover,
+      #btn-connect:focus {
+        filter: brightness(0.92);
       }
       #toolbar {
         position: sticky;
@@ -61,6 +63,27 @@
       }
       #btn-defaults {
         margin-left: auto;
+      }
+      /* Icon-only toolbar buttons -- title/aria-label carry the accessible name */
+      #actions button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0.5em;
+        line-height: 1;
+      }
+      #actions button .icon {
+        width: 1.25em;
+        height: 1.25em;
+        fill: currentColor;
+      }
+      /* Refers to a toolbar icon-only button from within body text -- e.g. the flash
+         confirm dialog telling the user which (label-less) button to click again */
+      .icon-inline {
+        width: 1em;
+        height: 1em;
+        vertical-align: -0.15em;
+        fill: currentColor;
       }
       #codeplug-fields {
         display: grid;
@@ -140,12 +163,50 @@
     </style>
   </head>
   <body>
+    <!--
+      Icon sprite -- paths from MDI (Pictogrammers, Apache-2.0):
+      https://github.com/Templarian/MaterialDesign-SVG
+    -->
+    <svg hidden>
+      <symbol id="icon-power-plug" viewBox="0 0 24 24">
+        <path
+          d="M16,7V3H14V7H10V3H8V7H8C7,7 6,8 6,9V14.5L9.5,18V21H14.5V18L18,14.5V9C18,8 17,7 16,7Z"
+        />
+      </symbol>
+      <symbol id="icon-eject" viewBox="0 0 24 24">
+        <path d="M12,5L5.33,15H18.67M5,17H19V19H5V17Z" />
+      </symbol>
+      <symbol id="icon-refresh" viewBox="0 0 24 24">
+        <path
+          d="M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z"
+        />
+      </symbol>
+      <symbol id="icon-content-save" viewBox="0 0 24 24">
+        <path
+          d="M15,9H5V5H15M12,19A3,3 0 0,1 9,16A3,3 0 0,1 12,13A3,3 0 0,1 15,16A3,3 0 0,1 12,19M17,3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V7L17,3Z"
+        />
+      </symbol>
+      <symbol id="icon-eraser" viewBox="0 0 24 24">
+        <path
+          d="M16.24,3.56L21.19,8.5C21.97,9.29 21.97,10.55 21.19,11.34L12,20.53C10.44,22.09 7.91,22.09 6.34,20.53L2.81,17C2.03,16.21 2.03,14.95 2.81,14.16L13.41,3.56C14.2,2.78 15.46,2.78 16.24,3.56M4.22,15.58L7.76,19.11C8.54,19.9 9.8,19.9 10.59,19.11L14.12,15.58L9.17,10.63L4.22,15.58Z"
+        />
+      </symbol>
+      <symbol id="icon-restart" viewBox="0 0 24 24">
+        <path
+          d="M12,4C14.1,4 16.1,4.8 17.6,6.3C20.7,9.4 20.7,14.5 17.6,17.6C15.8,19.5 13.3,20.2 10.9,19.9L11.4,17.9C13.1,18.1 14.9,17.5 16.2,16.2C18.5,13.9 18.5,10.1 16.2,7.7C15.1,6.6 13.5,6 12,6V10.6L7,5.6L12,0.6V4M6.3,17.6C3.7,15 3.3,11 5.1,7.9L6.6,9.4C5.5,11.6 5.9,14.4 7.8,16.2C8.3,16.7 8.9,17.1 9.6,17.4L9,19.4C8,19 7.1,18.4 6.3,17.6Z"
+        />
+      </symbol>
+      <symbol id="icon-tray-arrow-down" viewBox="0 0 24 24">
+        <path
+          d="M2 12H4V17H20V12H22V17C22 18.11 21.11 19 20 19H4C2.9 19 2 18.11 2 17V12M12 15L17.55 9.54L16.13 8.13L13 11.25V2H11V11.25L7.88 8.13L6.46 9.55L12 15Z"
+        />
+      </symbol>
+    </svg>
+
     <header>
       <hgroup>
         <h1>Radiosondetastic Configuration Tool</h1>
-        <p id="status-pill">
-          <span class="dot"></span><span class="label">Not connected</span>
-        </p>
+        <p id="sonde-info"></p>
       </hgroup>
     </header>
 
@@ -156,32 +217,56 @@
 
     <div id="toolbar">
       <div id="actions">
-        <button id="btn-connect">🔌 Connect</button>
-        <button id="btn-refresh" data-requires-connection disabled>
-          🔄 Refresh
+        <button id="btn-connect" title="Connect" aria-label="Connect">
+          <svg class="icon"><use href="#icon-power-plug"></use></svg>
         </button>
-        <button id="btn-write" data-requires-connection disabled>
-          💾 Write to radio
+        <button
+          id="btn-refresh"
+          data-requires-connection
+          disabled
+          title="Refresh"
+          aria-label="Refresh"
+        >
+          <svg class="icon"><use href="#icon-refresh"></use></svg>
+        </button>
+        <button
+          id="btn-write"
+          data-requires-connection
+          disabled
+          title="Write to radio"
+          aria-label="Write to radio"
+        >
+          <svg class="icon"><use href="#icon-content-save"></use></svg>
         </button>
         <button
           id="btn-defaults"
           data-requires-connection
           disabled
           class="secondary"
+          title="Restore factory defaults"
+          aria-label="Restore factory defaults"
         >
-          🏭 Defaults
+          <svg class="icon"><use href="#icon-eraser"></use></svg>
         </button>
         <button
           id="btn-reset"
           data-requires-connection
           disabled
           class="secondary"
+          title="Reboot"
+          aria-label="Reboot"
         >
-          🔁 Reboot
+          <svg class="icon"><use href="#icon-restart"></use></svg>
         </button>
-        <button id="btn-dfu" data-requires-connection disabled class="contrast">
-          🛠️ Bootloader
+        <button
+          id="btn-flash"
+          class="contrast"
+          title="Flash firmware"
+          aria-label="Flash firmware"
+        >
+          <svg class="icon"><use href="#icon-tray-arrow-down"></use></svg>
         </button>
+        <input type="file" id="flash-file-input" accept=".bin" hidden />
       </div>
       <div id="message"></div>
     </div>
@@ -237,35 +322,37 @@
       </article>
     </dialog>
 
-    <dialog id="dfu-confirm-dialog">
+    <dialog id="flash-confirm-dialog">
       <article>
-        <h3>Enter DFU / bootloader mode?</h3>
+        <h3>Flash firmware?</h3>
         <p>
-          This puts the radio in its ROM bootloader, ready to be reflashed. The
-          console connection will close immediately. The radio will stay in
-          bootloader mode until new firmware is flashed, or it is power-cycled.
+          Selected file: <strong id="flash-confirm-filename"></strong> (<span
+            id="flash-confirm-filesize"
+          ></span>
+          bytes)
         </p>
+        <ul>
+          <li>
+            Erases the radio's firmware and writes this file in its place.
+          </li>
+          <li>Closes any console connection to enter the bootloader.</li>
+          <li>
+            Don't disconnect while flashing — if it fails, click
+            <svg class="icon-inline">
+              <use href="#icon-tray-arrow-down"></use>
+            </svg>
+            again to retry.
+          </li>
+        </ul>
         <footer>
-          <button id="btn-dfu-cancel" class="secondary">Cancel</button>
-          <button id="btn-dfu-confirm" class="contrast">Enter DFU mode</button>
-        </footer>
-      </article>
-    </dialog>
-
-    <dialog id="dfu-done-dialog">
-      <article>
-        <h3>Radio is in bootloader mode</h3>
-        <p>
-          The serial connection has been closed. Flash new firmware now, or
-          power-cycle the board to return it to normal operation.
-        </p>
-        <footer>
-          <button id="btn-dfu-done-close">Close</button>
+          <button id="btn-flash-cancel" class="secondary">Cancel</button>
+          <button id="btn-flash-confirm" class="contrast">Flash</button>
         </footer>
       </article>
     </dialog>
 
     <script src="cfg-schema.js"></script>
+    <script src="an3155.js"></script>
     <script>
       "use strict";
 
@@ -463,29 +550,195 @@
         setStatus("disconnected");
       }
 
+      // --- firmware flashing ---------------------------------------------
+
+      const FLASH_BASE_ADDRESS = 0x08000000; // STM32F100's flash base -- no bootloader partition to offset around
+      const FLASH_MAX_SIZE = 65536; // boards/dfm17.json "upload".maximum_size
+      const BOOTLOADER_BAUD = 115200; // boards/dfm17.json "upload".speed -- ROM bootloader autobauds off the sync byte, then locks to it
+      const DFU_DISCONNECT_WAIT_MS = 7000; // 5s firmware warning + 2s margin, matches tools/flash_pre_dfu.py's DFU_WAIT_S / AGENTS.md
+
+      const sleep = AN3155.sleep;
+
+      // Opens `serialPort` at bootloader framing (8E1) and asks whether a bootloader is
+      // already listening, without sending "dfu" first -- same sync-byte probe as
+      // tools/flash_pre_dfu.py::bootloader_present(), for the case where the radio is
+      // still in the bootloader from a previous flash attempt.
+      async function probeBootloader(serialPort) {
+        await serialPort.open({
+          baudRate: BOOTLOADER_BAUD,
+          dataBits: 8,
+          parity: "even",
+          stopBits: 1,
+        });
+        const reader = serialPort.readable.getReader();
+        const writer = serialPort.writable.getWriter();
+        const client = new AN3155.Client(reader, writer);
+        await client.flushInput();
+        const present = await client.probe(400);
+        try {
+          await reader.cancel();
+        } catch (e) {}
+        try {
+          reader.releaseLock();
+        } catch (e) {}
+        try {
+          await writer.close();
+        } catch (e) {}
+        await serialPort.close();
+        return present;
+      }
+
+      // Sends "dfu" over the console when there's no live console connection to reuse
+      // (the "already connected" path reuses sendDfuAndDisconnect() instead -- see
+      // flashFirmware()). Mirrors tools/flash_pre_dfu.py::enter_dfu(): assert DTR/RTS
+      // before writing (AGENTS.md's "Scripted console access needs DTR/RTS asserted
+      // explicitly"), then wait out the mandated disconnect margin.
+      async function triggerDfuFresh(serialPort) {
+        showMessage(
+          "Not in bootloader — sending dfu over the console…",
+          "info",
+        );
+        await serialPort.open({ baudRate: 115200 });
+        await serialPort.setSignals({
+          dataTerminalReady: true,
+          requestToSend: true,
+        });
+        await sleep(200);
+        const writer = serialPort.writable.getWriter();
+        await writer.write(new TextEncoder().encode("dfu\r"));
+        try {
+          await writer.close();
+        } catch (e) {}
+        await serialPort.close();
+        showMessage("Waiting for the radio to enter bootloader mode…", "info");
+        await sleep(DFU_DISCONNECT_WAIT_MS);
+      }
+
+      // Syncs with the bootloader, erases, writes `bytes`, and jumps to the new
+      // firmware. `serialPort` must not be open yet.
+      async function flashViaBootloader(serialPort, bytes) {
+        await serialPort.open({
+          baudRate: BOOTLOADER_BAUD,
+          dataBits: 8,
+          parity: "even",
+          stopBits: 1,
+        });
+        const reader = serialPort.readable.getReader();
+        const writer = serialPort.writable.getWriter();
+        const client = new AN3155.Client(reader, writer);
+        try {
+          await client.flushInput();
+          showMessage("Syncing with bootloader…", "info");
+          await client.sync(5, 500);
+
+          showMessage("Querying bootloader…", "info");
+          await client.get();
+
+          showMessage("Erasing flash…", "info");
+          await client.eraseGlobal();
+
+          showMessage("Writing firmware…", "info");
+          await client.writeMemory(FLASH_BASE_ADDRESS, bytes, {
+            onProgress: (done, total) =>
+              showMessage(`Writing firmware… ${done}/${total} pages`, "info"),
+          });
+
+          showMessage("Starting new firmware…", "info");
+          await client.go(FLASH_BASE_ADDRESS);
+
+          showMessage(
+            "Flash complete — reconnect once the radio has booted.",
+            "success",
+          );
+        } finally {
+          try {
+            await reader.cancel();
+          } catch (e) {}
+          try {
+            reader.releaseLock();
+          } catch (e) {}
+          try {
+            await writer.close();
+          } catch (e) {}
+          try {
+            await serialPort.close();
+          } catch (e) {}
+        }
+      }
+
+      // Orchestrates the same probe -> trigger DFU -> flash procedure as
+      // tools/flash_pre_dfu.py / AGENTS.md's "Entering DFU programmatically", adapted to
+      // the browser. Safe to call again after a failure: it re-probes first, so it won't
+      // re-send "dfu" if the radio is still sitting in the bootloader from the failed
+      // attempt.
+      async function flashFirmware(bytes) {
+        const connectBtn = document.getElementById("btn-connect");
+        if (port && connectBtn.classList.contains("connected")) {
+          // The console just answered us, so the radio can't already be in the
+          // bootloader. Capture the SerialPort object before sendDfuAndDisconnect()
+          // (via disconnectPort()) nulls the module-level `port` binding -- the same
+          // object can be reopened below without a new permission prompt.
+          const serialPort = port;
+          showMessage("Entering bootloader…", "info");
+          await sendDfuAndDisconnect();
+          await sleep(DFU_DISCONNECT_WAIT_MS);
+          await flashViaBootloader(serialPort, bytes);
+          return;
+        }
+
+        if (port && connectBtn.classList.contains("connecting")) {
+          // setStatus()'s "connecting" state means the port is open but
+          // refreshInfoAndForm() hasn't confirmed real firmware is on the other end --
+          // the console-reuse assumption above doesn't hold yet. Cancel the in-flight
+          // connect attempt so the port closes and is free for the probe path below to
+          // reopen (probeBootloader()'s serialPort.open() throws InvalidStateError on an
+          // already-open port).
+          await disconnectPort();
+        }
+
+        const granted = await navigator.serial.getPorts();
+        const serialPort =
+          granted.length === 1
+            ? granted[0]
+            : await navigator.serial.requestPort();
+        const alreadyInBootloader = await probeBootloader(serialPort);
+        if (!alreadyInBootloader) {
+          await triggerDfuFresh(serialPort);
+        }
+        await flashViaBootloader(serialPort, bytes);
+      }
+
       // --- UI helpers --------------------------------------------------------
+
+      // Icon-only button -- swaps both the sprite reference and the title/aria-label
+      // that carry its accessible name, since there's no text content to update.
+      function setConnectBtnState(iconId, label) {
+        const connectBtn = document.getElementById("btn-connect");
+        connectBtn.querySelector("use").setAttribute("href", "#" + iconId);
+        connectBtn.title = label;
+        connectBtn.setAttribute("aria-label", label);
+      }
 
       // state: "disconnected" | "connecting" | "connected". "connecting" is the gap between
       // the port actually opening and refreshInfoAndForm() confirming there's real firmware on
       // the other end -- without it, a port that opens but doesn't answer (wrong device, no
-      // firmware) sits there reading as fully "Connected" with stale "Not connected" text for
-      // as long as the info command takes to time out.
+      // firmware) sits there reading as fully "Connected" with stale sonde info for as long
+      // as the info command takes to time out. Connection state now lives entirely on
+      // #btn-connect (traffic-light color + icon + title) -- #sonde-info only ever holds
+      // Make/Model/Label/Firmware once refreshInfoAndForm() populates it.
       function setStatus(state) {
-        const pill = document.getElementById("status-pill");
-        const label = pill.querySelector(".label");
         const connectBtn = document.getElementById("btn-connect");
 
-        pill.classList.remove("connected", "connecting");
+        connectBtn.classList.remove("connected", "connecting");
 
         if (state === "connecting") {
-          pill.classList.add("connecting");
-          label.textContent = "Connecting…";
+          connectBtn.classList.add("connecting");
           // Stays clickable, as "Cancel" rather than "Connect" -- if the connect attempt gets
           // stuck (bad port, unresponsive device), the user has an immediate way out instead of
           // waiting on sendCommand()'s 5s per-command timeout. `port` is already set by this
           // point (connect() assigns it right after requestPort() resolves), so the existing
           // click handler's "if (port) disconnectPort()" branch already does the right thing.
-          connectBtn.textContent = "⏏️ Cancel";
+          setConnectBtnState("icon-eject", "Cancel");
           connectBtn.disabled = false;
           document
             .querySelectorAll("[data-requires-connection]")
@@ -497,11 +750,14 @@
 
         const connected = state === "connected";
         if (connected) {
-          pill.classList.add("connected");
+          connectBtn.classList.add("connected");
         } else {
-          label.textContent = "Not connected";
+          document.getElementById("sonde-info").textContent = "";
         }
-        connectBtn.textContent = connected ? "⏏️ Disconnect" : "🔌 Connect";
+        setConnectBtnState(
+          connected ? "icon-eject" : "icon-power-plug",
+          connected ? "Disconnect" : "Connect",
+        );
         connectBtn.disabled = false;
         document
           .querySelectorAll("[data-requires-connection]")
@@ -660,9 +916,8 @@
           );
           if (m) info[m[1]] = m[2];
         }
-        const pill = document.getElementById("status-pill");
-        pill.querySelector(".label").textContent =
-          "Connected — Make: " +
+        document.getElementById("sonde-info").textContent =
+          "Make: " +
           (info.make || "?") +
           " · Model: " +
           (info.board || "?") +
@@ -775,13 +1030,14 @@
         if (!("serial" in navigator)) {
           document.getElementById("unsupported-notice").hidden = false;
           document.getElementById("btn-connect").disabled = true;
+          document.getElementById("btn-flash").disabled = true;
           return;
         }
 
         document.getElementById("btn-connect").addEventListener("click", () => {
           if (port) {
             const cancelling = !document
-              .getElementById("status-pill")
+              .getElementById("btn-connect")
               .classList.contains("connected");
             connectCancelling = cancelling;
             disconnectPort()
@@ -863,33 +1119,52 @@
               .catch((e) => showMessage(e.message, "error"));
           });
 
-        const dfuConfirmDialog = document.getElementById("dfu-confirm-dialog");
-        const dfuDoneDialog = document.getElementById("dfu-done-dialog");
+        const flashFileInput = document.getElementById("flash-file-input");
+        const flashConfirmDialog = document.getElementById(
+          "flash-confirm-dialog",
+        );
+        let pendingFlashBytes = null;
 
-        document.getElementById("btn-dfu").addEventListener("click", () => {
-          dfuConfirmDialog.showModal();
+        document.getElementById("btn-flash").addEventListener("click", () => {
+          flashFileInput.click();
+        });
+        flashFileInput.addEventListener("change", async () => {
+          const file = flashFileInput.files[0];
+          if (!file) return;
+          if (file.size === 0 || file.size > FLASH_MAX_SIZE) {
+            showMessage(
+              `"${file.name}" is ${file.size} bytes -- must be between 1 and ${FLASH_MAX_SIZE} bytes.`,
+              "error",
+            );
+            flashFileInput.value = "";
+            return;
+          }
+          pendingFlashBytes = new Uint8Array(await file.arrayBuffer());
+          document.getElementById("flash-confirm-filename").textContent =
+            file.name;
+          document.getElementById("flash-confirm-filesize").textContent =
+            file.size;
+          flashConfirmDialog.showModal();
         });
         document
-          .getElementById("btn-dfu-cancel")
+          .getElementById("btn-flash-cancel")
           .addEventListener("click", () => {
-            dfuConfirmDialog.close();
+            flashConfirmDialog.close();
+            pendingFlashBytes = null;
+            flashFileInput.value = "";
           });
         document
-          .getElementById("btn-dfu-confirm")
+          .getElementById("btn-flash-confirm")
           .addEventListener("click", async () => {
-            dfuConfirmDialog.close();
+            flashConfirmDialog.close();
+            const bytes = pendingFlashBytes;
+            pendingFlashBytes = null;
+            flashFileInput.value = "";
             try {
-              await sendDfuAndDisconnect();
-              showMessage("Entering DFU mode.", "success");
-              dfuDoneDialog.showModal();
+              await flashFirmware(bytes);
             } catch (e) {
-              showMessage("DFU failed: " + e.message, "error");
+              showMessage("Flash failed: " + e.message, "error");
             }
-          });
-        document
-          .getElementById("btn-dfu-done-close")
-          .addEventListener("click", () => {
-            dfuDoneDialog.close();
           });
       }
 

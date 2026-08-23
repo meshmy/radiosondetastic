@@ -1,8 +1,8 @@
 # DFM17 web configuration tool
 
 A single static page (`index.html`) that connects to a DFM17 board over Web
-Serial, reads/writes its codeplug (`cfg` console command), and can reset or
-DFU the radio. No build step.
+Serial, reads/writes its codeplug (`cfg` console command), can reboot the
+radio, and can flash a firmware `.bin` onto it. No build step.
 
 ## Requirements
 
@@ -26,6 +26,19 @@ DFU the radio. No build step.
 
 Open `index.html` directly (`file://` works) or serve the folder with any
 static file server, then click Connect and pick the board's USB-serial port.
+
+## Flashing firmware
+
+Click "🔥 Flash firmware" and pick a `.bin` — e.g. one attached to a
+[GitHub release](https://github.com/meshmy/radiosondetastic/releases), or a
+local `pio run -e dfm17` build output. This drives the same
+probe-bootloader / trigger-DFU / flash procedure as `tools/flash_pre_dfu.py`
+and `AGENTS.md`'s "Entering DFU programmatically", implemented in
+`an3155.js` (the STM32 ROM bootloader's AN3155 USART protocol, ported from
+[Gamadril/stm-serial-flasher](https://github.com/Gamadril/stm-serial-flasher),
+MIT). Works whether or not the tool is currently connected to the console.
+If flashing fails partway, click the button again — the radio will still be
+in the bootloader, and it's safe to erase and rewrite from scratch.
 
 ## Keeping the codeplug form in sync with firmware
 
