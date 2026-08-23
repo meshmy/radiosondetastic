@@ -50,32 +50,20 @@ static inline void gpsdo_bg_log_prefix(void)
  * range extreme, since this board is normally bench-tested indoors */
 #define GPSDO_MODEL_FALLBACK_C 20
 
-/* Quadratic temperature model (plan §5 step 12): target = a + b*(T-T_REF) + c*(T-T_REF)^2,
- * evaluated by Horner's rule. Coefficients are fixed-point Q8.8 (scale 256): a/b/c in register
- * counts, counts/degC and counts/degC^2 respectively. Replaces step 11's discrete bucket LUT --
- * the model's output moves continuously with T, so there is no bucket boundary to detect or
- * react to, and an as-yet-unvisited temperature still gets a sensible extrapolated trim instead
- * of restarting from zero. */
+/* Quadratic temperature model: target = a + b*(T-T_REF) + c*(T-T_REF)^2 (Horner's rule), Q8.8
+ * fixed-point coefficients. Output moves continuously with T, unlike a discrete bucket LUT. */
 #define GPSDO_MODEL_FRAC_BITS 8
 #define GPSDO_MODEL_SCALE     (1 << GPSDO_MODEL_FRAC_BITS) // 256
 
 // Reference point the quadratic is expanded around -- matches GPSDO_MODEL_FALLBACK_C
 #define GPSDO_MODEL_T_REF_C100 (GPSDO_MODEL_FALLBACK_C * 100)
 
-/* Minimum temperature movement between two LOCKED rechecks before the slope/curvature (b/c)
- * terms are updated. The Kalata non-uniform-interval update divides by the temperature delta
- * since the last update; below this floor that division amplifies noise instead of learning
- * curvature. The position term (a) always updates regardless. */
+/* Minimum temperature movement between LOCKED rechecks before slope/curvature (b/c) update --
+ * Kalata divides by this delta; below the floor that amplifies noise. Term a still updates. */
 #define GPSDO_MODEL_MIN_DT_C100 50
 
-/* Growing-memory gain schedule (Brookner, Table 6.3-1, 3rd-order/N>=3 case), evaluated directly
- * rather than tabled -- Cortex-M3's mandatory hardware SDIV/UDIV makes this free at an 8-second
- * update cadence. N starts high-gain (few, heavily-trusted samples) at a genuine cold start and
- * saturates at N_MAX, past which the gains are effectively the steady-state ones; an ordinary
- * LOCKED->STARTUP drift recheck does not reset N (see gpsdo_on_pps_capture()), only a genuine
- * cold start with no persisted model does (see gpsdo_init()). N_MAX follows Brookner's own
- * variance-crossover worked example for a comparably-smoothed 3-state filter (N~=75), not a
- * derived-per-noise-figure cutoff. */
+/* Growing-memory gain schedule (Brookner Table 6.3-1), computed directly (cheap on Cortex-M3). N
+ * starts high-gain and saturates at N_MAX; resets only on a genuine cold start (gpsdo_init()). */
 #define GPSDO_MODEL_N_START 3
 #define GPSDO_MODEL_N_MAX   75
 
@@ -263,12 +251,8 @@ static void read_and_update_temperature(void)
 	LOG_DBG("temp=%d (1/100 C)", (int)temp_c100);
 }
 
-/* LOCKED-state learning (plan §5 step 12): a 3-state alpha-beta-gamma (Kalata 1984) update of
- * the quadratic model from the P&O offset re-confirmed at LOCKED, using the temperature moved
- * since the last update as the non-uniform "sample interval" the growing-memory gain schedule
- * assumes. Folds part of po_offset into the model and shrinks po_offset by the same amount,
- * gradually shifting trim from P&O to the model -- same behavior step 11's learn_lut_bucket()
- * had for its LUT bucket. */
+/* LOCKED-state learning: a 3-state alpha-beta-gamma (Kalata 1984) update from the P&O offset, using
+ * elapsed temperature as the interval; shifts trim into the model. */
 static void update_model(void)
 {
 	if (po_offset == 0) {
@@ -393,9 +377,8 @@ void gpsdo_on_pps_capture(int32_t delta_us)
 		return;
 	}
 
-	/* Temperature update, once per PPS pulse. The model's output moves continuously with T, so
-	 * unlike step 11's bucket LUT there is no discrete transition to detect -- just re-apply
-	 * whenever the rounded combined register value has actually moved (plan §5 step 12). */
+	/* Temperature update, once per PPS pulse -- the model moves continuously with T, so just
+	 * re-apply whenever the rounded register value has moved. */
 	read_and_update_temperature();
 
 	uint8_t retuned = compute_target_xo_tune();
@@ -494,10 +477,8 @@ void gpsdo_on_pps_capture(int32_t delta_us)
 	}
 
 	case GPSDO_STATE_LOCKED:
-		/* LOCKED is not terminal -- every recheck interval, check the latest error and
-		 * fall back to STARTUP if outside the deadband instead of staying frozen. This is
-		 * an ordinary drift recheck, not a "the model knows nothing" event, so model_n is
-		 * left untouched (plan §5 step 12) -- only the P&O observation state resets. */
+		/* LOCKED is not terminal -- every recheck, fall back to STARTUP if outside the
+		 * deadband. An ordinary recheck leaves model_n untouched; only P&O state resets. */
 		if (--settle_countdown == 0) {
 			if (abs_error > GPSDO_DEADBAND_US) {
 				gpsdo_bg_log_prefix();
@@ -618,10 +599,8 @@ void gpsdo_init(void)
 		LOG_INF("initial temperature=%d (1/100 C)", (int)initial_temp_c100);
 	}
 
-	/* Seed po_offset and the model from the last persisted calibration (plan §6 step 19) so a
-	 * cold start behaves like a warm one. A persisted model is not a genuine cold start, so
-	 * growing-memory N starts at its saturated value instead of re-injecting high gain into an
-	 * already-trustworthy model (plan §5 step 12). */
+	/* Seed po_offset and the model from the last persisted calibration so a cold start behaves
+	 * like a warm one -- growing-memory N starts saturated, not re-injecting high gain. */
 	int8_t persisted_po_offset;
 	int16_t persisted_temp_c100;
 	int16_t persisted_a_q8, persisted_b_q8, persisted_c_q8;

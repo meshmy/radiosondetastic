@@ -20,9 +20,8 @@ LOG_MODULE_REGISTER(codeplug);
 /* Wire format (codeplug.h): magic+version+seq+payload+crc16. Two slots ping-ponged: save()
  * writes the inactive slot with seq+1, so a power-loss can't corrupt the active one. */
 #define CODEPLUG_MAGIC   0xC9
-/* Bumped 2->3 for plan §5 step 12's quadratic model coefficients (xo_tune_model_{a,b,c}_q8),
- * replacing step 11's never-persisted per-bucket LUT; no back-compat needed (bench-only unit) --
- * a version mismatch is just treated as "slot invalid", not a crash */
+/* Bumped 2->3 for the quadratic xo_tune_model_{a,b,c}_q8 coefficients, replacing a
+ * never-persisted per-bucket LUT; no back-compat needed -- a mismatch is just "slot invalid". */
 #define CODEPLUG_VERSION 3
 
 #define CODEPLUG_PAYLOAD_LEN 68

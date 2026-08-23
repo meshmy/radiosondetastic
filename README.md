@@ -1,5 +1,7 @@
 # Radiosondetastic
 
+[![CI](https://github.com/meshmy/radiosondetastic/actions/workflows/ci.yml/badge.svg)](https://github.com/meshmy/radiosondetastic/actions/workflows/ci.yml)
+
 > [!NOTE]
 > Need a better name&hellip;
 
@@ -41,6 +43,8 @@ Sensor stalk support is incomplete - the GPIO are wired up, some test functions 
 
 > [!WARNING]
 > If the radiosonde is running factory firmware, you must [unlock it first](#unlocking).
+
+<!-- -->
 
 > [!IMPORTANT]
 > If the radiosonde is running other firmware, such as [RS41ng](https://github.com/mikaelnousiainen/RS41ng), you must [put it in bootloader first](#bootloader-mode). If already running Radiosondetastic, PlatformIO automatically reboots the radiosonde into bootloader when uploading.

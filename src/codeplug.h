@@ -28,10 +28,8 @@ struct codeplug_settings {
 	 * from the device ID) -- 0 can't be the sentinel, it's a valid "no stagger" value */
 	uint8_t time_sync_offset_s;
 
-	/* GPSDO calibration (step 19): xo_tune_temp_c100==INT16_MIN means "never converged". Not
-	 * reachable from "cfg set"; only gpsdo.c writes these, via codeplug_update_xo_tune().
-	 * xo_tune_model_{a,b,c}_q8 are the quadratic temperature model's coefficients (plan §5 step
-	 * 12), Q8.8 fixed point -- replaces step 11's per-bucket LUT, which was never persisted. */
+	/* xo_tune_temp_c100==INT16_MIN means "never converged"; only gpsdo.c writes these.
+	 * xo_tune_model_{a,b,c}_q8 are the Q8.8 quadratic-model coefficients. */
 	int8_t xo_tune_po_offset;
 	int16_t xo_tune_temp_c100;
 	int16_t xo_tune_model_a_q8;

@@ -40,8 +40,8 @@ static void i2c_cmd_scan(void)
  * uint32); printed digit-by-digit (CONFIG_CBPRINTF_NANO has no field width) */
 /* The M24LR04E-R's user-memory device-select code (§4 step 4) -- shared by
  * every access to that memory, not just the serial-number read below */
-#define I2C_EEPROM_USER_ADDR 0x53
-#define I2C_SERIAL_ADDR      I2C_EEPROM_USER_ADDR
+#define I2C_EEPROM_USER_ADDR  0x53
+#define I2C_SERIAL_ADDR       I2C_EEPROM_USER_ADDR
 /* A second factory field (little-endian uint16) the external label splices into the 0x0088
  * serial; the internal label omits it. Confirmed against two units' EEPROM dumps. */
 #define I2C_SERIAL_EXT_OFFSET 0x0082
@@ -94,7 +94,8 @@ static void i2c_report_serial(void)
 	digits[9] = '\0';
 	memcpy(sonde_serial, digits, sizeof(sonde_serial));
 
-	// first 2 digits + ext_code (3 digits) + '-' + last 6 digits, e.g. 20052648/247 -> "20247-052648"
+	// first 2 digits + ext_code (3 digits) + '-' + last 6 digits, e.g. 20052648/247 ->
+	// "20247-052648"
 	sonde_serial_ext[0] = digits[0];
 	sonde_serial_ext[1] = digits[1];
 	sonde_serial_ext[2] = '0' + (ext_code / 100) % 10;

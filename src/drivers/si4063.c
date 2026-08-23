@@ -483,16 +483,8 @@ fail:
 	return ret;
 }
 
-/* Keys the PA into TX (plan §7 step 23) -- must follow si4063_configure_tx(), and GPIO3 should
- * already be toggling before this runs or a brief unmodulated carrier radiates.
- *
- * No extra MCU-side settle delay belongs here: per the Si4063 datasheet §3.3.7 ("TX State")
- * and Table 2, this blocking CHANGE_STATE command's CTS wait already brackets the chip's own
- * PLL-lock (tLOCK, 50us typ, includes VCO calibration) and PA ramp-up (Table 13, 1.25-20us
- * depending on TC[3:0]) -- CTS only asserts once both are complete. That's tens of
- * microseconds, already fully absorbed by si4063_cmd()'s CTS poll. The multi-hundred-
- * millisecond settle a real receiver's AGC/squelch/bit-sync needs is not a property of this
- * chip at all; it's supplied on the air by ax25.c's AX25_PREAMBLE_FLAGS leading-flag run. */
+/* Keys the PA into TX; GPIO3 must be toggling first or a carrier radiates unmodulated. CTS already
+ * covers PLL-lock+PA ramp (datasheet §3.3.7); AGC/squelch settle comes from ax25.c's preamble. */
 int si4063_enter_tx_state(void)
 {
 	uint8_t args[1] = {SI4063_STATE_TX};

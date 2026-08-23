@@ -15,13 +15,8 @@ LOG_MODULE_REGISTER(ax25);
 
 #define AX25_FLAG 0x7EU
 
-/* Leading flag-byte run before the address field, not a HDLC framing requirement (that only
- * needs one) but a receiver-side necessity: AGC/squelch and bit-clock recovery need an extended,
- * predictable mark/space run to lock onto before addressed data starts. The Si4063 itself has no
- * comparable warm-up need (si4063.c's si4063_enter_tx_state()) -- this is purely for the far end.
- * 46 total leading flags (~307ms at 1200 baud) matches RS41ng's bell.c BELL_FLAG_FIELD_COUNT_1200,
- * empirically tuned on the same direct-FSK-bitbang APRS hardware class after real-world reception
- * failures with a shorter preamble. */
+/* Leading flag-byte run before the address field -- not an HDLC requirement but needed for receiver
+ * AGC/squelch and bit-clock lock. 46 flags matches RS41ng's bell.c, tuned after real failures. */
 #define AX25_PREAMBLE_FLAGS 46
 
 /* Raw (pre-stuffing) frame: up to (2 + AX25_MAX_DIGIPEATERS) 7-byte address
@@ -29,9 +24,8 @@ LOG_MODULE_REGISTER(ax25);
 #define AX25_MAX_ADDRS     (2 + AX25_MAX_DIGIPEATERS)
 #define AX25_MAX_RAW_BYTES (AX25_MAX_ADDRS * 7 + 1 + 1 + AX25_MAX_INFO_LEN + 2)
 
-/* Physical (post-stuffing, post-NRZI) frame size: worst case all-ones data adds
- * floor(raw_bits/5) stuffing bits, plus AX25_PREAMBLE_FLAGS leading + 1 trailing unstuffed
- * flag bytes, rounded up with margin */
+/* Physical (post-stuffing) frame size: worst-case all-ones data adds floor(raw_bits/5) stuffing
+ * bits, plus AX25_PREAMBLE_FLAGS leading + 1 trailing flag bytes, rounded up with margin. */
 #define AX25_RAW_BITS (AX25_MAX_RAW_BYTES * 8)
 #define AX25_MAX_FRAME_BITS                                                                        \
 	(AX25_RAW_BITS + (AX25_RAW_BITS / 5) + (AX25_PREAMBLE_FLAGS + 1) * 8 + 8 /* margin */)

@@ -41,12 +41,8 @@ static void afsk_tx_done_handler(struct k_work *work)
 {
 	ARG_UNUSED(work);
 
-	/* Un-keys the Si4063 here, not in tim3_isr() -- si4063_enter_ready_state() blocks on SPI,
-	 * not ISR-legal. Un-key BEFORE the digital teardown below -- tim3_isr() deliberately left
-	 * TIM2/DMA running on the frame's real last tone instead of forcing PA4 to a static level,
-	 * so the PA turns off mid-tone here rather than radiating a spurious static carrier at full
-	 * TX power for this whole scheduling gap.
-	 */
+	/* Un-keys here, not tim3_isr() (SPI blocks). Must precede afsk_hw_stop() so the PA turns
+	 * off mid-tone, not as static. */
 	int ret = si4063_enter_ready_state();
 
 	// Fires after afsk_transmit() already returned -- unconditionally background (§2.9)
@@ -71,11 +67,8 @@ static void tim3_isr(void)
 	/* afsk_ax25_bit_idx is primed to 1 by afsk_transmit() (bit 0 preloaded into TIM2->ARR
 	 * already), so this checks exhaustion against the next bit to load */
 	if (afsk_ax25_bit_idx >= afsk_ax25_bit_count) {
-		/* Stop TIM3 only -- leave TIM2/DMA phase-continuously repeating the frame's real
-		 * last tone (not afsk_hw_stop()'s full teardown, which forces PA4 to a static
-		 * level) until afsk_tx_done_handler() un-keys the PA from the workqueue. Un-keying
-		 * while GPIO3 was already frozen (the old order) radiated that static level at full
-		 * TX power for the whole un-key scheduling gap. */
+		/* Stop TIM3 only; TIM2/DMA keeps the last tone until afsk_tx_done_handler()
+		 * un-keys, else un-keying early radiates static. */
 		TIM3->DIER = 0;
 		irq_disable(TIM3_IRQn);
 		k_work_submit(&afsk_tx_done_work);

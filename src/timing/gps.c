@@ -637,9 +637,8 @@ CONSOLE_CMD_REGISTER(gps, gps_cmd,
 
 void gps_init(void)
 {
-	/* Set here because GRAW confirmed PC14->RESET_N is DNP on production units (confirmed via
-	 * a since-removed `gps rstpin` bring-up diagnostic); PC14 stays undriven,
-	 * gps_ubx_soft_reset() is used instead */
+	/* GRAW confirmed PC14->RESET_N is DNP (not populated) on production units; PC14 stays
+	 * undriven and gps_ubx_soft_reset() is used instead. */
 	bool uart_ready = device_is_ready(gps_uart);
 
 	if (!uart_ready) {

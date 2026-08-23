@@ -14,7 +14,6 @@ void gpsdo_init(void);
  * may block on SPI). delta_us is already validated against gps.c's own sanity window. */
 void gpsdo_on_pps_capture(int32_t delta_us);
 
-/* TX/idle transition hook (plan §2.3): afsk.c calls this around afsk_hw_start()/afsk_hw_stop()
- * so GLOBAL_XO_TUNE writes -- which retune the Si4063 TCXO that TIM2/TIM3 run from -- never
- * land mid-tone. */
+/* TX/idle transition hook: afsk.c calls this around afsk_hw_start()/stop() so GLOBAL_XO_TUNE
+ * writes -- which retune the Si4063 TCXO that TIM2/TIM3 run from -- never land mid-tone. */
 void gpsdo_set_tx_active(bool active);
