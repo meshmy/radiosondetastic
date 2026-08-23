@@ -49,7 +49,7 @@ def before_upload(source, target, env):
         print("flash_pre_dfu: no upload port resolved, leaving DFU entry to the normal flow")
         return
 
-    baud = int(env.get("UPLOAD_SPEED", 921600))
+    baud = int(env.get("UPLOAD_SPEED", 115200))
 
     try:
         if bootloader_present(port, baud):

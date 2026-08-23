@@ -23,7 +23,7 @@
     "maximum_size": 65536,
     "protocol": "serial",
     "protocols": ["serial", "stlink", "cmsis-dap", "blackmagic"],
-    "speed": 921600
+    "speed": 115200
   },
   "vendor": "GRAW"
 }
