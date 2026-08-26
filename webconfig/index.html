@@ -441,30 +441,26 @@
         comment: "Comment",
         interval: "TX interval (s)",
         syncsec: "TX schedule second",
-        syncoff: "TX stagger offset (s)",
+        syncoff: "Auto TX stagger",
+        telemmetadatainterval: "Telemetry definition interval (s)",
       };
 
-      // Together: phase = (syncsec + syncoff) mod interval; a beacon transmits whenever
-      // (seconds-of-day mod interval) == phase (src/link/aprs.c). Both fields alone are
-      // ambiguous about what they actually schedule, hence the longer hints.
+      // Together: phase = (syncsec + (syncoff ? auto-derived offset : 0)) mod interval; a beacon
+      // transmits whenever (seconds-of-day mod interval) == phase (src/link/aprs.c). Both fields
+      // alone are ambiguous about what they actually schedule, hence the longer hints.
       const FIELD_HINTS = {
         syncsec:
-          "which second within each TX interval cycle to transmit on (TX stagger offset is added to this, which by default is pseudorandomized from this device's hardware ID)",
-        syncoff: "255 = auto",
+          "which second within each TX interval cycle to transmit on (when auto TX stagger is on, a pseudorandom offset from this device's hardware ID is added to this)",
+        syncoff:
+          "when on, a pseudorandom offset (from this device's hardware ID) is added to the schedule second, so multiple sondes on the same interval/second don't all transmit at once",
+        telemmetadatainterval:
+          'seconds between rotating APRS telemetry definition messages (PARM/UNIT/EQNS/BITS) -- see README.md\'s "APRS Telemetry Schedule"',
         // Si4063 PA_PWR_LVL is a raw register value, not dBm -- this mapping is from the
         // datasheet (via rs41ng's own web config tool for the same chip). Non-linear, so
         // interpolating between points is a rough guide only, not exact.
         power:
           "Si4063 raw level → output power: 7→0 dBm · 10→3.3 dBm · 14→6.2 dBm · 22→10.2 dBm · 32→13.2 dBm (recommended) · 48→16.7 dBm · 80→20.1 dBm · 127→21.5 dBm",
       };
-
-      // 255 is codeplug.h's sentinel for "unset -- firmware derives an offset from the device
-      // ID" (not a value "cfg set syncoff" itself accepts, which only takes 0-59) -- shown as
-      // "auto" instead of the raw number so it doesn't read as a literal offset in seconds.
-      function displayValueFor(key, raw) {
-        if (key === "syncoff" && raw === "255") return "auto";
-        return raw;
-      }
 
       // --- transport -------------------------------------------------------
 
@@ -960,19 +956,12 @@
             input.type = "number";
             input.min = field.min;
             input.max = field.max;
+          } else if (field.type === "bool") {
+            input.type = "checkbox";
           } else {
             input.type = "text";
             if (field.maxLength) input.maxLength = field.maxLength;
             if (field.pattern) input.pattern = field.pattern;
-          }
-          if (field.key === "syncoff") {
-            // Needs to be able to display the literal word "auto" (see displayValueFor()),
-            // which a native number input can't hold -- text input with the same 0-59 shape
-            // plus "auto" instead.
-            input.type = "text";
-            input.removeAttribute("min");
-            input.removeAttribute("max");
-            input.pattern = "auto|[0-9]|[1-5][0-9]";
           }
           label.appendChild(input);
           if (FIELD_HINTS[field.key]) {
@@ -987,8 +976,11 @@
       function populateForm(values) {
         for (const field of window.CFG_SCHEMA) {
           const input = document.getElementById("field-" + field.key);
-          if (input && values[field.key] !== undefined) {
-            input.value = displayValueFor(field.key, values[field.key]);
+          if (!input || values[field.key] === undefined) continue;
+          if (field.type === "bool") {
+            input.checked = values[field.key] === "1";
+          } else {
+            input.value = values[field.key];
           }
         }
       }
@@ -1041,11 +1033,9 @@
 
         for (const field of window.CFG_SCHEMA) {
           const input = document.getElementById("field-" + field.key);
-          const newValue = input.value;
-          const oldValue = displayValueFor(
-            field.key,
-            lastSnapshot[field.key] ?? "",
-          );
+          const newValue =
+            field.type === "bool" ? (input.checked ? "1" : "0") : input.value;
+          const oldValue = lastSnapshot[field.key] ?? "";
           if (newValue === oldValue) continue;
           changed = true;
           const result = await sendCommand(

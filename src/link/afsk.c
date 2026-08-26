@@ -161,6 +161,11 @@ static void afsk_transmit_log_prefix(void)
 	}
 }
 
+bool afsk_is_busy(void)
+{
+	return afsk_running;
+}
+
 bool afsk_transmit(const uint8_t *bits, size_t bit_count)
 {
 	if (afsk_running) {

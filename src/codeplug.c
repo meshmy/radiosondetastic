@@ -21,11 +21,11 @@ LOG_MODULE_REGISTER(codeplug);
 /* Wire format (codeplug.h): magic+version+seq+payload+crc16. Two slots ping-ponged: save()
  * writes the inactive slot with seq+1, so a power-loss can't corrupt the active one. */
 #define CODEPLUG_MAGIC   0xC9
-/* Bumped 2->3 for the quadratic xo_tune_model_{a,b,c}_q8 coefficients, replacing a
- * never-persisted per-bucket LUT; no back-compat needed -- a mismatch is just "slot invalid". */
-#define CODEPLUG_VERSION 3
+// Bumped 5->6 for time_sync_second/time_sync_auto_offset; a version mismatch is just "slot
+// invalid", no migration path
+#define CODEPLUG_VERSION 6
 
-#define CODEPLUG_PAYLOAD_LEN 68
+#define CODEPLUG_PAYLOAD_LEN 71
 #define CODEPLUG_HEADER_LEN  4 // magic + version + seq
 #define CODEPLUG_CRC_LEN     2
 #define CODEPLUG_SLOT_LEN    (CODEPLUG_HEADER_LEN + CODEPLUG_PAYLOAD_LEN + CODEPLUG_CRC_LEN)
@@ -67,9 +67,8 @@ static const struct codeplug_settings codeplug_defaults = {
 	.comment = "",
 	.tx_interval_s = 60,
 	.time_sync_second = 0,
-	/* UINT8_MAX sentinel ("unset") -- aprs.c derives the actual offset from the device's
-	 * hardware ID when it sees this value */
-	.time_sync_offset_s = UINT8_MAX,
+	.telem_metadata_interval_s = 900, // 15 min, within APRS12c.pdf ch.3's 10-30 min guidance
+	.time_sync_auto_offset = true,
 	.xo_tune_po_offset = 0,
 	.xo_tune_temp_c100 = CODEPLUG_XO_TUNE_UNSET,
 	.xo_tune_model_a_q8 = 0,
@@ -119,8 +118,11 @@ static void codeplug_pack_payload(const struct codeplug_settings *s, uint8_t *ou
 	i += sizeof(s->comment);
 	sys_put_le16(s->tx_interval_s, &out[i]);
 	i += 2;
-	out[i++] = s->time_sync_second;
-	out[i++] = s->time_sync_offset_s;
+	sys_put_le16(s->time_sync_second, &out[i]);
+	i += 2;
+	out[i++] = (uint8_t)s->time_sync_auto_offset;
+	sys_put_le16(s->telem_metadata_interval_s, &out[i]);
+	i += 2;
 	out[i++] = (uint8_t)s->xo_tune_po_offset;
 	sys_put_le16((uint16_t)s->xo_tune_temp_c100, &out[i]);
 	i += 2;
@@ -159,8 +161,11 @@ static void codeplug_unpack_payload(const uint8_t *in, struct codeplug_settings 
 	i += sizeof(s->comment);
 	s->tx_interval_s = sys_get_le16(&in[i]);
 	i += 2;
-	s->time_sync_second = in[i++];
-	s->time_sync_offset_s = in[i++];
+	s->time_sync_second = sys_get_le16(&in[i]);
+	i += 2;
+	s->time_sync_auto_offset = (in[i++] != 0);
+	s->telem_metadata_interval_s = sys_get_le16(&in[i]);
+	i += 2;
 	s->xo_tune_po_offset = (int8_t)in[i++];
 	s->xo_tune_temp_c100 = (int16_t)sys_get_le16(&in[i]);
 	i += 2;
@@ -520,22 +525,36 @@ static bool validate_power(const char *value, uint8_t *out)
 	return true;
 }
 
-static bool validate_seconds59(const char *value, uint8_t *out)
+// 0 to (3600 - 1): matches validate_interval()'s upper bound, kept as a literal (not a shared
+// #define) since tools/gen_webconfig_schema.py's regex expects a literal integer bound here
+static bool validate_schedule_second(const char *value, uint16_t *out)
 {
 	long v;
 
-	if (!validate_range(value, 0, 59, &v)) {
+	if (!validate_range(value, 0, 3599, &v)) {
 		return false;
 	}
-	*out = (uint8_t)v;
+	*out = (uint16_t)v;
 	return true;
 }
 
+static bool validate_bool(const char *value, bool *out)
+{
+	long v;
+
+	if (!validate_range(value, 0, 1, &v)) {
+		return false;
+	}
+	*out = (v != 0);
+	return true;
+}
+
+// Floor of 60s: shorter intervals push airtime/duty-cycle usage past what's reasonable
 static bool validate_interval(const char *value, uint16_t *out)
 {
 	long v;
 
-	if (!validate_range(value, 1, 3600, &v)) {
+	if (!validate_range(value, 60, 3600, &v)) {
 		return false;
 	}
 	*out = (uint16_t)v;
@@ -571,16 +590,19 @@ enum cfg_key {
 	CFG_INTERVAL,
 	CFG_SYNCSEC,
 	CFG_SYNCOFF,
+	CFG_TELEMMETADATAINTERVAL,
 	CFG_KEY_COUNT,
 	CFG_KEY_INVALID = CFG_KEY_COUNT,
 };
 
 static const char *const cfg_key_names[CFG_KEY_COUNT] = {
-	[CFG_CALLSIGN] = "callsign", [CFG_SSID] = "ssid",         [CFG_DEST] = "dest",
-	[CFG_DESTSSID] = "destssid", [CFG_PATH] = "path",         [CFG_SYMTABLE] = "symtable",
-	[CFG_SYMBOL] = "symbol",     [CFG_FREQ] = "freq",         [CFG_POWER] = "power",
-	[CFG_COMMENT] = "comment",   [CFG_INTERVAL] = "interval", [CFG_SYNCSEC] = "syncsec",
-	[CFG_SYNCOFF] = "syncoff",
+	[CFG_CALLSIGN] = "callsign", [CFG_SSID] = "ssid",
+	[CFG_DEST] = "dest",         [CFG_DESTSSID] = "destssid",
+	[CFG_PATH] = "path",         [CFG_SYMTABLE] = "symtable",
+	[CFG_SYMBOL] = "symbol",     [CFG_FREQ] = "freq",
+	[CFG_POWER] = "power",       [CFG_COMMENT] = "comment",
+	[CFG_INTERVAL] = "interval", [CFG_SYNCSEC] = "syncsec",
+	[CFG_SYNCOFF] = "syncoff",   [CFG_TELEMMETADATAINTERVAL] = "telemmetadatainterval",
 };
 
 static enum cfg_key cfg_key_from_name(const char *key)
@@ -635,7 +657,11 @@ static void print_key_value(enum cfg_key k)
 		LOG_INF("cfg: syncsec=%u", (unsigned int)settings.time_sync_second);
 		break;
 	case CFG_SYNCOFF:
-		LOG_INF("cfg: syncoff=%u", (unsigned int)settings.time_sync_offset_s);
+		LOG_INF("cfg: syncoff=%u", (unsigned int)settings.time_sync_auto_offset);
+		break;
+	case CFG_TELEMMETADATAINTERVAL:
+		LOG_INF("cfg: telemmetadatainterval=%u",
+			(unsigned int)settings.telem_metadata_interval_s);
 		break;
 	default:
 		break;
@@ -731,10 +757,13 @@ static void cmd_set(const char *key, const char *value)
 		ok = validate_interval(value, &settings.tx_interval_s);
 		break;
 	case CFG_SYNCSEC:
-		ok = validate_seconds59(value, &settings.time_sync_second);
+		ok = validate_schedule_second(value, &settings.time_sync_second);
 		break;
 	case CFG_SYNCOFF:
-		ok = validate_seconds59(value, &settings.time_sync_offset_s);
+		ok = validate_bool(value, &settings.time_sync_auto_offset);
+		break;
+	case CFG_TELEMMETADATAINTERVAL:
+		ok = validate_interval(value, &settings.telem_metadata_interval_s);
 		break;
 	default:
 		LOG_WRN("cfg: unknown key '%s'", key);

@@ -135,6 +135,9 @@ def resolve_field(key, cfg_x, case_body, range_bounds, array_sizes):
     if fn == "symbol_char":
         return {"key": key, "type": "char", "maxLength": 1}
 
+    if fn == "bool":
+        return {"key": key, "type": "bool"}
+
     bounds = range_bounds.get(fn)
     if bounds is None:
         die(f"cmd_set() case {cfg_x} calls validate_{fn}(), which has no parsed validate_range "
@@ -162,8 +165,8 @@ def build_schema():
             die(f"enum cfg_key has {cfg_x} but cmd_set()'s switch has no 'case {cfg_x}:'")
         schema.append(resolve_field(key, cfg_x, case_body, range_bounds, array_sizes))
 
-    if len(schema) != 13:
-        die(f"parsed {len(schema)} keys, expected 13 -- codeplug.c's key list changed size; "
+    if len(schema) != 14:
+        die(f"parsed {len(schema)} keys, expected 14 -- codeplug.c's key list changed size; "
             f"update this script's expectations if that's intentional")
 
     return schema
