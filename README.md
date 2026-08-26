@@ -84,6 +84,25 @@ Source: [`webconfig/`](webconfig/).
 4. `cfg set <key> <value>`
 5. `cfg save`
 
+### APRS Telemetry Schedule
+
+Position beacons and telemetry (`T#`) reports alternate every half of `interval`; telemetry definition messages (`PARM`/`UNIT`/`EQNS`/`BITS`) rotate one at a time, spaced `telemmetadatainterval` seconds apart, offset so nothing overlaps:
+
+| Packet                                             | Cadence                                             | Config key              |
+| -------------------------------------------------- | --------------------------------------------------- | ----------------------- |
+| Position/status beacon                             | every `interval`s                                   | `interval`              |
+| Telemetry (`T#`) report                            | every `interval`s, offset `interval`/2              | `interval`              |
+| Telemetry definition (rotates PARM→UNIT→EQNS→BITS) | every `telemmetadatainterval`s, offset `interval`/4 | `telemmetadatainterval` |
+
+Defaults and minimums are enforced in `codeplug_defaults`/`validate_interval()` in [`src/codeplug.c`](src/codeplug.c), not duplicated here.
+
+A full `PARM`/`UNIT`/`EQNS`/`BITS` rotation is also sent once, immediately, on the very first schedule tick after boot (regardless of `telemmetadatainterval`) — so a receiver never sees a `T#` report before it has the definitions to interpret it.
+
+```text
+LOCATION─15s─PARM─15s─T#─30s─LOCATION─30s─T#─ ··· ─LOCATION─15s─UNIT─15s─T#
+└───────────────────────── telemmetadatainterval ─────────────────────────┘
+```
+
 ## Bootloader Mode
 
 1. Prepare the custom Mini-USB cable (but don&rsquo;t connect it yet)
