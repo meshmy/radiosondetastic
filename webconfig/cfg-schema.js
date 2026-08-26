@@ -60,19 +60,23 @@ window.CFG_SCHEMA = [
   {
     key: "interval",
     type: "int",
-    min: 1,
+    min: 60,
     max: 3600,
   },
   {
     key: "syncsec",
     type: "int",
     min: 0,
-    max: 59,
+    max: 3599,
   },
   {
     key: "syncoff",
+    type: "bool",
+  },
+  {
+    key: "telemmetadatainterval",
     type: "int",
-    min: 0,
-    max: 59,
+    min: 60,
+    max: 3600,
   },
 ];

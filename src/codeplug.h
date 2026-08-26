@@ -21,12 +21,16 @@ struct codeplug_settings {
 	uint32_t tx_freq_hz;
 	uint8_t tx_power; // Si4063 PA_PWR_LVL, 0-127 (AN633), plan §7 step 20
 	char comment[16];
-	uint16_t tx_interval_s;
-	uint8_t time_sync_second; // 0-59
+	uint16_t tx_interval_s;    // 60-3600
+	uint16_t time_sync_second; // 0-3599, reduced mod the active interval at use
 
-	/* 0-59 when configured ("cfg set syncoff"); UINT8_MAX means unset (aprs.c derives an offset
-	 * from the device ID) -- 0 can't be the sentinel, it's a valid "no stagger" value */
-	uint8_t time_sync_offset_s;
+	// Seconds between rotating APRS telemetry definition messages (PARM/UNIT/EQNS/BITS),
+	// 60-3600
+	uint16_t telem_metadata_interval_s;
+
+	/* true = stagger offset auto-derived from this device's hardware ID (aprs.c), so multiple
+	 * sondes on the same interval/second don't all transmit at once; false = no stagger */
+	bool time_sync_auto_offset;
 
 	/* xo_tune_temp_c100==INT16_MIN means "never converged"; only gpsdo.c writes these.
 	 * xo_tune_model_{a,b,c}_q8 are the Q8.8 quadratic-model coefficients. */
